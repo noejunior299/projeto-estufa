@@ -1,0 +1,1983 @@
+================================================================================
+        DOCUMENTAÇÃO COMPLETA - ZALATA - SISTEMA DE MONITORAMENTO
+================================================================================
+
+Data: Março 2026
+Versão: 3.0
+Desenvolvido com Flask + SQLite + Hardware IoT (DHT11 + Arduino/LDR + Raspberry Pi)
+Cultura monitorada: Alface (Lactuca sativa)
+
+================================================================================
+1. VISÃO GERAL DO PROJETO
+================================================================================
+
+O Zalata é uma aplicação web que coleta,
+monitora e analisa dados de sensores de temperatura, humidade e luminosidade
+em tempo real. O sistema funciona em um Raspberry Pi 4 e fornece uma dashboard
+interativa para visualização de dados, alertas automáticos e previsões.
+
+FUNCIONALIDADES PRINCIPAIS:
+  ✓ Leitura automática de sensores (DHT11) a cada 10 segundos
+  ✓ Leitura de luminosidade via LDR + Arduino por Serial USB a cada 2 segundos
+  ✓ Detecção automática da porta serial do Arduino (USB)
+  ✓ Armazenamento de dados em banco de dados SQLite
+  ✓ Dashboard com gráficos em tempo real (temperatura, humidade, luminosidade)
+  ✓ Monitoramento de estado do Arduino (ONLINE/SIMULAÇÃO/DESCONECTADO/ERRO)
+  ✓ Sistema de autenticação (login/registo/recuperação de senha)
+  ✓ Alertas específicos para cultivo de alface (Lactuca sativa)
+  ✓ Sistema de alertas com 3 níveis: ideal / aviso (warning) / crítico (error)
+  ✓ Tolerância a falhas do DHT11 (só marca desconectado após 3 falhas seguidas)
+  ✓ Previsões de temperatura/humidade/luminosidade
+  ✓ API REST interna para dados das leituras (inclui cultura e limites)
+  ✓ Modo simulação quando sensores não estão conectados
+  ✓ Ícones dinâmicos no dashboard que mudam conforme o estado dos sensores
+
+TECNOLOGIAS UTILIZADAS:
+  • Backend: Python 3 + Flask 3.1.0
+  • Banco de Dados: SQLite
+  • Frontend: HTML5 + CSS3 + JavaScript vanilla + Bootstrap 5.3.3
+  • Hardware: Raspberry Pi 4 + Sensor DHT11 + Arduino (Uno/Nano/Mega) + LDR
+  • Comunicação Serial: pyserial 3.5 (Arduino → Raspberry Pi via USB)
+  • Autenticação: bcrypt (hash de senhas)
+  • Gráficos: Chart.js 4.4.4 (via CDN)
+
+================================================================================
+2. COMPONENTES DE HARDWARE
+================================================================================
+
+2.1 RASPBERRY PI 4
+───────────────────
+Especificações:
+  • Processador: ARM Cortex-A72 Quad-core 1.5GHz
+  • Memória RAM: 2GB (mínimo), 4GB+ recomendado
+  • Conectividade: Ethernet + WiFi 802.11ac
+  • Fonte: 5V / 3A
+  • Cartão microSD: 16GB+ com Raspberry Pi OS
+
+
+2.2 SENSOR DHT11
+─────────────────
+O DHT11 é um sensor digital integrado que mede temperatura e humidade.
+
+ESPECIFICAÇÕES:
+  • Faixa de Temperatura: 0°C a 50°C (±2°C)
+  • Faixa de Humidade: 20% a 90% (±5%)
+  • Tensão de Operação: 3.3V a 5V
+  • Protocolo de Comunicação: Single-wire digital
+  • Tempo de Resposta: ~2 segundos
+  • Consumo de Corrente: ~0.5-2.5mA
+
+PINAGEM DO DHT11:
+  
+  Módulo DHT11 (com 4 pinos):
+  ┌──────────────────┐
+  │   DHT11 SENSOR   │
+  │  1    2   3   4  │
+  └─┬──┬──┬──┬──┬────┘
+    │  │  │  │
+    │  │  │  └─── GND (Terra)
+    │  │  └────── NC (Não Conectado)
+    │  └───────── DATA (Dados Digitais)
+    └──────────── VCC (Alimentação)
+
+Alternativa (módulo com 3 pinos - com resistor pull-up integrado):
+  ┌──────────────────┐
+  │   DHT11 MODULE   │
+  │  VCC  DATA  GND  │
+  └─┬──┬──┬──┬────┘
+    │  │  │
+    │  │  └──── GND (Terra)
+    │  └─────── DATA (Dados - GPIO4)
+    └────────── VCC (Alimentação +5V ou +3.3V)
+
+
+2.3 CONEXÃO NO RASPBERRY PI
+─────────────────────────────
+
+MAPEAMENTO DE PINOS (Raspberry Pi 4 - Mode BCM):
+  
+  GPIO4 (Physical Pin 7)     ← DATA do DHT11 (entrada)
+  +5V ou +3.3V (Pin 2/4)     ← VCC do DHT11 (alimentação)
+  GND (Pin 6/9/14/20/25)     ← GND do DHT11 (terra)
+  
+  Resistor 10kΩ pull-up:     VCC ──[10kΩ]──── GPIO4 (DATA)
+
+DIAGRAMA FÍSICO:
+
+  Raspberry Pi 4                  Sensor DHT11
+  ┌─────────────────┐             ┌────────────┐
+  │ Pin 2: +5V────────────────────VCC          │
+  │ Pin 7: GPIO4───┬──[10kΩ]────DATA          │
+  │                └────────────[resistor]     │
+  │ Pin 6: GND───────────────────GND (NC)     │
+  └─────────────────┘             └────────────┘
+
+
+2.4 CONFIGURAÇÃO NO CÓDIGO
+────────────────────────────
+
+Em config.py:
+  DHT_SENSOR_TYPE = 11          # Tipo de sensor (11 = DHT11)
+  DHT_GPIO_PIN = 4              # GPIO4 (Physical Pin 7)
+  SENSOR_READ_INTERVAL = 10    # Ler a cada 10 segundos
+  SIMULATION_MODE = True        # Modo simulação (para testes)
+
+
+2.5 BIBLIOTECAS DE HARDWARE
+─────────────────────────────
+
+adafruit-circuitpython-dht (versão 4.0.4):
+  • Biblioteca CircuitPython para comunicação com DHT11 via GPIO
+  • Substitui a antiga Adafruit_DHT (descontinuada)
+  • Dependência: adafruit-blinka (camada de compatibilidade CircuitPython)
+  • Instalação: pip install adafruit-circuitpython-dht adafruit-blinka
+  • Nota: Funciona apenas em Raspberry Pi com GPIO real
+  • Em modo simulação, falha ao importar e o sistema detecta automaticamente
+
+Instalação no Raspberry Pi:
+  $ sudo apt-get update
+  $ sudo apt-get install python3-dev libgpiod2
+  $ pip install -r requirements.txt
+
+
+2.6 ARDUINO + SENSOR LDR (LUMINOSIDADE)
+─────────────────────────────────────────
+
+O Arduino funciona como conversor ADC (Analógico → Digital) para o sensor LDR,
+já que o Raspberry Pi não possui entradas analógicas nativas. O Arduino lê o
+valor do LDR, converte em digital (0-1023) e envia via Serial USB.
+
+ARDUINO:
+  • Modelos suportados: Arduino Uno, Nano ou Mega
+  • Microcontrolador: ATmega328P (Uno/Nano) ou ATmega2560 (Mega)
+  • Tensão de operação: 5V
+  • ADC: 10 bits (resolução 0-1023)
+  • Comunicação: Serial USB (porta virtual /dev/ttyUSB0 ou /dev/ttyACM0)
+
+SENSOR LDR (Light Dependent Resistor):
+  • Tipo: Fotorresistor (resistência varia com a luz)
+  • Faixa de Resistência: ~200Ω (luz intensa) a ~1MΩ (escuro)
+  • Tensão de Operação: 3.3V a 5V
+  • Resposta Espectral: Luz visível (400-700nm)
+  • Valores ADC típicos:
+      0-100:   Escuro (noite/estufa fechada)
+      100-400: Luz baixa (manhã/fim de tarde)
+      400-700: Luz média (dia nublado/sombra)
+      700-900: Luz alta (sol direto parcial)
+      900-1023: Luz muito alta (sol direto pleno)
+
+CIRCUITO - DIVISOR DE TENSÃO:
+
+    5V ──── LDR ──────┬──── A0 (Arduino)
+                      │
+                      └──── Resistor 10kΩ ──── GND
+
+  O divisor de tensão converte a variação de resistência do LDR
+  em variação de tensão legível pelo ADC do Arduino.
+
+PINAGEM DO ARDUINO:
+  • A0:  Entrada analógica (sinal do LDR via divisor)
+  • 5V:  Alimentação do circuito LDR
+  • GND: Terra comum
+  • USB: Comunicação serial com Raspberry Pi
+
+FIRMWARE (arduino/ldr_reader.ino):
+  • Lê pino A0 com média de 5 amostras (redução de ruído)
+  • Envia JSON via Serial: {"ldr":523}
+  • Baudrate: 9600 bps
+  • Intervalo: 2 segundos
+  • Mensagem de startup: {"status":"ready","sensor":"LDR","pin":"A0"}
+
+
+2.7 CONEXÃO ARDUINO → RASPBERRY PI (USB SERIAL)
+─────────────────────────────────────────────────
+
+  Arduino Uno/Nano              Raspberry Pi 4
+  ┌────────────────┐            ┌─────────────────┐
+  │  USB (Type-B)  │──── cabo ──│  USB (Type-A)   │
+  │                │   USB      │                 │
+  │  A0 ← LDR     │            │  /dev/ttyUSB0   │
+  │  5V → Circuito │            │  ou             │
+  │  GND → Circuito│            │  /dev/ttyACM0   │
+  └────────────────┘            └─────────────────┘
+
+  Detecção automática de portas:
+    • /dev/ttyUSB* → Arduino com chip FTDI ou CH340
+    • /dev/ttyACM* → Arduino Uno/Mega com chip nativo ATmega16U2
+
+  Protocolo:
+    • Baudrate: 9600 bps
+    • Formato: JSON, uma linha por mensagem
+    • Terminador: \n (newline)
+    • Timeout de leitura: 3 segundos
+
+
+2.8 CONFIGURAÇÃO DO ARDUINO NO CÓDIGO
+───────────────────────────────────────
+
+Em config.py:
+  ARDUINO_BAUD_RATE = 9600          # Velocidade serial
+  ARDUINO_TIMEOUT = 3               # Timeout de leitura (segundos)
+  ARDUINO_READ_INTERVAL = 2         # Intervalo entre leituras (segundos)
+  ARDUINO_RECONNECT_DELAY = 5       # Delay de reconexão (segundos)
+  ARDUINO_MAX_RECONNECT_ATTEMPTS = 10  # Máx. tentativas antes de simulação
+
+
+================================================================================
+3. ESTRUTURA DO BANCO DE DADOS
+================================================================================
+
+3.1 ARQUIVO DE BANCO
+─────────────────────
+
+Localização: database/estufa.db
+Tipo: SQLite (arquivo local)
+Schema: database/schema.sql
+
+Comando para acessar:
+  $ sqlite3 database/estufa.db
+
+
+3.2 TABELAS DO BANCO DE DADOS
+──────────────────────────────
+
+TABELA: users
+──────────────
+Armazena informações dos utilizadores e credenciais.
+
+  CREATE TABLE users (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      username TEXT UNIQUE NOT NULL,
+      email TEXT UNIQUE NOT NULL,
+      password_hash TEXT NOT NULL,
+      created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+      updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+  );
+
+Campos:
+  • id: Identificador único (chave primária)
+  • username: Nome de utilizador (único)
+  • email: E-mail (único, validado)
+  • password_hash: Hash bcrypt da senha (nunca armazenar senha em texto)
+  • created_at: Timestamp de criação
+  • updated_at: Timestamp de última atualização
+
+
+TABELA: sensor_data
+────────────────────
+Armazena todas as leituras do sensor DHT11.
+
+  CREATE TABLE sensor_data (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      temperature REAL,
+      humidity REAL,
+      luminosity REAL,
+      timestamp TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+  );
+
+Campos:
+  • id: Identificador único da leitura
+  • temperature: Temperatura em °C (precisão: 2 casas decimais)
+  • humidity: Humidade em % (precisão: 2 casas decimais)
+  • luminosity: Luminosidade (valor 0-1023, do LDR via Arduino ou simulado)
+  • timestamp: Data e hora da leitura
+
+Frequência de Inserts: 1 registro a cada 10 segundos (6 por minuto)
+Estimativa de Dados: ~8.640 registros por dia
+
+
+TABELA: alerts
+───────────────
+Registra eventos quando sensores excedem limites configurados.
+
+  CREATE TABLE alerts (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      sensor_type TEXT,
+      current_value REAL,
+      limit_type TEXT,
+      threshold REAL,
+      message TEXT,
+      severity TEXT,
+      acknowledged BOOLEAN DEFAULT 0,
+      created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+  );
+
+Campos:
+  • id: Identificador único do alerta
+  • sensor_type: Tipo de sensor ("temperature", "humidity", "luminosity")
+  • current_value: Valor medido no momento do alerta
+  • limit_type: Tipo de limite ("MIN" ou "MAX")
+  • threshold: Valor limite que foi ultrapassado
+  • message: Mensagem descritiva do alerta
+  • severity: Nível de severidade ("INFO", "WARNING", "CRITICAL")
+  • acknowledged: Se o utilizador reconheceu o alerta (0=não, 1=sim)
+  • created_at: Timestamp do alerta
+
+Exemplos de Alertas (específicos para cultivo de alface):
+  • 🌡️ Temperatura CRÍTICA para alface: 8.5°C (mín: 10°C) — Risco de geada!
+  • ❄️ Temperatura abaixo do ideal: 13°C (ideal: 15–24°C)
+  • 🌡️ Temperatura acima do ideal: 27°C (ideal: 15–24°C) — Risco de bolting
+  • 🌡️ Temperatura CRÍTICA: 32°C (máx: 30°C) — Pendoamento precoce!
+  • 💧 Humidade CRÍTICA: 45% (mín: 50%) — Stress hídrico severo!
+  • 💧 Humidade acima do ideal: 85% (ideal: 60–80%) — Risco de fungos
+  • ☀️ Luminosidade acima do ideal: 750 (ideal: 300–700)
+  • 🌑 Luminosidade CRÍTICA: 150 (mín: 200) — Estiolamento!
+
+  Níveis de severidade:
+    • "warning" — Valor fora do ideal mas dentro dos limites toleráveis
+    • "error"   — Valor crítico que requer ação imediata
+
+
+3.3 LIMITES DE ALERTA — CULTIVO DE ALFACE (Lactuca sativa)
+─────────────────────────────────────────────────────────────
+
+Em config.py (3 faixas por grandeza: crítico / aviso / ideal):
+
+  CULTURA = "Alface (Lactuca sativa)"
+
+  # Temperatura (°C) — Alface tolera 10–25°C, ideal 15–24°C
+  TEMP_MIN = 10.0            # Crítico baixo (geada, dano celular)
+  TEMP_IDEAL_MIN = 15.0      # Início da faixa ideal
+  TEMP_IDEAL_MAX = 24.0      # Fim da faixa ideal
+  TEMP_MAX = 30.0            # Crítico alto (bolting, amargor)
+
+  # Humidade (%) — Alface precisa de 60–80%
+  HUMIDITY_MIN = 50.0        # Crítico baixo (stress hídrico, murcha)
+  HUMIDITY_IDEAL_MIN = 60.0  # Início da faixa ideal
+  HUMIDITY_IDEAL_MAX = 80.0  # Fim da faixa ideal
+  HUMIDITY_MAX = 90.0        # Crítico alto (fungos: míldio, botrytis)
+
+  # Luminosidade (LDR 0–1023) — Alface: luz moderada
+  LUMINOSITY_MIN = 200       # Crítico baixo (estiolamento)
+  LUMINOSITY_IDEAL_MIN = 300 # Início da faixa ideal
+  LUMINOSITY_IDEAL_MAX = 700 # Fim da faixa ideal
+  LUMINOSITY_MAX = 850       # Crítico alto (queimadura foliar)
+
+  Tabela resumo:
+  ┌───────────────┬─────────────┬─────────────┬─────────────┬─────────────┬─────────────┐
+  │ Grandeza      │ Crít. baixo │ Aviso baixo │   IDEAL     │ Aviso alto  │ Crít. alto  │
+  ├───────────────┼─────────────┼─────────────┼─────────────┼─────────────┼─────────────┤
+  │ Temperatura   │    < 10°C   │  10–15°C    │  15–24°C   │  24–30°C    │   > 30°C    │
+  │ Humidade      │    < 50%    │  50–60%     │  60–80%    │  80–90%     │   > 90%     │
+  │ Luminosidade  │    < 200    │  200–300    │  300–700   │  700–850    │   > 850     │
+  └───────────────┴─────────────┴─────────────┴─────────────┴─────────────┴─────────────┘
+
+
+================================================================================
+4. ARQUITETURA DA APLICAÇÃO
+================================================================================
+
+4.1 ESTRUTURA DE PASTAS
+────────────────────────
+
+projetoEstufa/
+  ├── app.py                          # Ponto de entrada principal
+  ├── config.py                       # Configurações globais
+  ├── requirements.txt                # Dependências Python
+  │
+  ├── arduino/
+  │   └── ldr_reader.ino                # Firmware Arduino (leitura LDR)
+  │
+  ├── database/
+  │   ├── __init__.py                 # Inicialização do banco
+  │   └── schema.sql                  # Definição das tabelas
+  │
+  ├── models/                         # Camada de modelo (dados)
+  │   ├── __init__.py
+  │   ├── sensor_model.py             # Modelo para leituras/alertas
+  │   └── user_model.py               # Modelo para utilizadores
+  │
+  ├── routes/                         # Rotas e endpoints
+  │   ├── __init__.py
+  │   ├── auth_routes.py              # Login, registo, logout
+  │   ├── dashboard_routes.py         # Dashboard principal
+  │   └── sensor_routes.py            # API REST de sensores
+  │
+  ├── services/                       # Lógica de negócio
+  │   ├── __init__.py
+  │   ├── arduino_serial_service.py   # Comunicação serial com Arduino (LDR)
+  │   ├── sensor_service.py           # Leitura do DHT11 + integração Arduino
+  │   └── prediction_service.py       # Previsões de dados
+  │
+  ├── templates/                      # Templates HTML (Jinja2)
+  │   ├── index.html                  # Página inicial
+  │   ├── login.html                  # Formulário de login
+  │   ├── register.html               # Formulário de registo
+  │   ├── recover.html                # Recuperação de senha
+  │   └── dashboard.html              # Dashboard principal
+  │
+  ├── static/                         # Arquivos estáticos
+  │   ├── css/
+  │   │   └── style.css               # Estilos CSS (Dark Botanical Tech)
+  │   └── js/
+  │       └── dashboard.js            # JavaScript da dashboard
+  │
+  ├── logs/
+  │   └── system.log                  # Log das operações
+  │
+  ├── HARDWARE.md                     # Documentação do sensor DHT11
+  ├── HARDWARE_LDR.md                 # Documentação do Arduino + LDR
+  ├── SETUP.md                        # Guia de instalação
+  ├── RUN.md                          # Como executar
+  └── README.md                       # Leia-me
+
+
+4.2 FLUXO DE DADOS (CYCLE OPERACIONAL)
+────────────────────────────────────────
+
+  1. INICIALIZAÇÃO (app.py - main()):
+     ├─ Configurar logging (arquivo + console)
+     ├─ Inicializar banco de dados (schema.sql)
+     ├─ Registrar blueprints (rotas)
+     ├─ Iniciar serviço Arduino Serial (arduino_serial_service.py) em thread
+     ├─ Iniciar serviço de sensor (sensor_service.py) em thread separada
+     └─ Iniciar servidor Flask na porta 5000
+
+  2. LEITURA DO SENSOR (sensor_service.py - _sensor_loop()):
+     ├─ Loop infinito a cada 10 segundos
+     ├─ Tentar ler dados do DHT11 via GPIO4 (temperatura + humidade)
+     ├─ Dispositivo DHT11 reutilizável (lazy init, não recriado a cada leitura)
+     ├─ Se leitura falhar: incrementar contador de falhas consecutivas
+     │  ├─ Se < 3 falhas: manter status anterior (sem flicker no dashboard)
+     │  └─ Se >= 3 falhas: marcar DESCONECTADO + alerta error
+     ├─ Se leitura OK: resetar contador, obter luminosidade do Arduino
+     ├─ Se Arduino não disponível: simular luminosidade
+     ├─ Se DHT11 falhar/SIMULATION_MODE: simular tudo
+     ├─ Chamar SensorModel.save_reading() para armazenar
+     ├─ Verificar limites alface (_check_alerts) com 2 níveis:
+     │  ├─ warning: valor fora do ideal mas tolerável
+     │  └─ error: valor crítico, ação necessária
+     └─ Atualizar SensorStatus (estado global)
+
+  2b. LEITURA ARDUINO (arduino_serial_service.py - _arduino_loop()):
+     ├─ Loop infinito a cada 2 segundos
+     ├─ Se SIMULATION_MODE: marcar estado SIMULAÇÃO
+     ├─ Se pyserial não disponível: marcar DESCONECTADO
+     ├─ Detectar porta serial automaticamente (/dev/ttyUSB*, /dev/ttyACM*)
+     ├─ Ler JSON do Arduino: {"ldr": 523}
+     ├─ Armazenar último valor em variável thread-safe
+     ├─ Se desconectar: tentar reconectar com backoff exponencial
+     └─ Atualizar ArduinoStatus (estado global)
+
+  3. RECEPÇÃO DE PEDIDO WEB:
+     ├─ Cliente acessa http://localhost:5000/
+     ├─ Flask roteia para dashboard_routes.py
+     ├─ Verificar session "user_id" (login_required decorator)
+     └─ Se ok: renderizar template; se não: redirecionar para login
+
+  4. REQUISIÇÃO API (sensor_routes.py):
+     ├─ Cliente JavaScript faz fetch para /api/sensor/latest
+     ├─ Rota @login_required verifica autenticação
+     ├─ SensorModel.get_latest() obtém dados do BD
+     ├─ Retornar JSON com dados + status do sensor
+     └─ Dashboard JavaScript renderiza gráficos
+
+  5. AUTENTICAÇÃO (auth_routes.py):
+     ├─ Utilizador acede /register → criar novo utilizador
+     ├─ UserModel.create() → hash de senha com bcrypt
+     ├─ Utilizador acede /login → validar credenciais
+     ├─ UserModel.verify_password() → comparar hash bcrypt
+     ├─ Se válido: criar session["user_id"]
+     └─ Redirecionar para dashboard
+
+
+4.3 ARQUITETURA EM CAMADAS (MVT - Model-View-Template)
+────────────────────────────────────────────────────────
+
+┌─────────────────────────────────────────────────────┐
+│                    APRESENTAÇÃO                      │
+│  (Templates HTML + Static CSS/JS + Jinja2)          │
+│  ├─ templates/dashboard.html                        │
+│  ├─ templates/login.html                            │
+│  └─ static/css/style.css, js/dashboard.js          │
+└─────────────────┬───────────────────────────────────┘
+                  │
+┌─────────────────▼───────────────────────────────────┐
+│               ROTEAMENTO (Routes)                    │
+│  ├─ routes/auth_routes.py (login, registo)         │
+│  ├─ routes/dashboard_routes.py (dashboard)         │
+│  └─ routes/sensor_routes.py (API REST)             │
+└─────────────────┬───────────────────────────────────┘
+                  │
+┌─────────────────▼───────────────────────────────────┐
+│           LÓGICA DE NEGÓCIO (Services)              │
+│  ├─ services/sensor_service.py (leitura DHT11)     │
+│  ├─ services/arduino_serial_service.py (LDR/USB)   │
+│  └─ services/prediction_service.py (previsões)    │
+└─────────────────┬───────────────────────────────────┘
+                  │
+┌─────────────────▼───────────────────────────────────┐
+│              MODELOS (Models)                        │
+│  ├─ models/sensor_model.py (CRUD sensor_data)      │
+│  ├─ models/sensor_model.py (CRUD alerts)           │
+│  └─ models/user_model.py (CRUD users)              │
+└─────────────────┬───────────────────────────────────┘
+                  │
+┌─────────────────▼───────────────────────────────────┐
+│            BANCO DE DADOS                           │
+│  ├─ sqlite3: database/estufa.db                    │
+│  ├─ Tabelas: users, sensor_data, alerts           │
+│  └─ Schema: database/schema.sql                    │
+└─────────────────────────────────────────────────────┘
+                  │
+┌─────────────────▼───────────────────────────────────┐
+│            HARDWARE (GPIO + USB Serial)              │
+│  ├─ Raspberry Pi GPIO4 ← DHT11 (temp./humidade)    │
+│  └─ Raspberry Pi USB ← Arduino ← LDR (luminosidade)│
+└─────────────────────────────────────────────────────┘
+
+================================================================================
+5. ROTAS DA APLICAÇÃO (ENDPOINTS)
+================================================================================
+
+5.1 ROTAS DE AUTENTICAÇÃO (auth_routes.py)
+─────────────────────────────────────────────
+
+GET /
+  Descrição: Página inicial / redirecionamento
+  Retorna: Redireciona para /login ou /dashboard conforme autenticação
+
+GET /login
+  Descrição: Formulário de login
+  Retorna: Template login.html
+
+POST /login
+  Descrição: Processar login
+  Parâmetros (Form):
+    - username: Nome de utilizador
+    - password: Senha
+  Retorna: Redireciona para /dashboard ou volta para login com erro
+  Lógica:
+    1. Validar campos (não vazios)
+    2. Buscar utilizador (UserModel.get_by_username())
+    3. Verificar senha (UserModel.verify_password())
+    4. Criar session["user_id"] se válido
+    5. Log de acesso
+
+GET /register
+  Descrição: Formulário de registo
+  Retorna: Template register.html
+
+POST /register
+  Descrição: Processar registo de novo utilizador
+  Parâmetros (Form):
+    - username: Nome de utilizador (único)
+    - email: E-mail (único, validado)
+    - password: Senha
+    - password_confirm: Confirmação da senha
+  Retorna: Redireciona para /login ou volta com erro de validação
+  Validações:
+    - Username: 3-20 caracteres, alfanumérico + _ e -
+    - Email: Formato válido (regex)
+    - Senha: Mínimo 8 caracteres
+    - Campos não vazios
+    - Username/email não duplicados
+  Lógica:
+    1. Validar todos os campos
+    2. Verificar email e username únicos
+    3. Hash de senha com bcrypt
+    4. UserModel.create() no banco
+    5. Redirecionar para login com mensagem de sucesso
+
+POST /logout
+  Descrição: Fazer logout do utilizador
+  Retorna: Redireciona para /login
+  Lógica:
+    1. Limpar session["user_id"]
+    2. Limpar todas as dados da sessão
+
+GET /recover
+  Descrição: Página de recuperação de senha
+  Retorna: Template recover.html
+
+POST /recover
+  Descrição: Processamento simplificado de recuperação (demo)
+  Parâmetros (Form):
+    - email: E-mail do utilizador
+  Retorna: Mensagem de sucesso (demo)
+  Nota: Sistema atual é simplificado. Em produção, enviar email com token.
+
+
+5.2 ROTAS DA DASHBOARD (dashboard_routes.py)
+───────────────────────────────────────────────
+
+GET /dashboard
+  Descrição: Dashboard principal com gráficos em tempo real
+  Autenticação: @login_required (requer sessão ativa)
+  Retorna: Template dashboard.html com dados iniciais
+  Conteúdo:
+    - Últimas 24 horas de temperatura/humidade
+    - Status atual do sensor (online/offline/simulação)
+    - Alertas recentes
+    - Gráficos interativos (Chart.js)
+    - Estilo responsivo (CSS)
+
+
+5.3 API REST DE SENSORES (sensor_routes.py)
+──────────────────────────────────────────────
+
+GET /api/sensor/latest
+  Descrição: Última leitura do sensor
+  Autenticação: @login_required
+  Retorna: JSON com último registro
+  Resposta (200):
+    {
+      "status": "ok",
+      "data": {
+        "id": 123,
+        "temperature": 25.5,
+        "humidity": 65.3,
+        "luminosity": 450.0,
+        "timestamp": "2026-03-07 14:30:00"
+      },
+      "sensor_status": {
+        "status": "ONLINE",
+        "is_simulation": false,
+        "sensor_connected": true,
+        "last_reading": {...},
+        "error_count": 0,
+        "total_readings": 8640,
+        "arduino": {
+          "status": "ONLINE",
+          "port": "/dev/ttyUSB0",
+          "is_simulation": false,
+          "is_connected": true,
+          "last_value": 523,
+          "error_count": 0,
+          "total_readings": 4320
+        }
+      }
+    }
+
+GET /api/sensor/history
+  Descrição: Histórico de leituras (últimas 24 horas por padrão)
+  Autenticação: @login_required
+  Parâmetros (Query):
+    - hours: Número de horas (padrão: 24)
+    - limit: Número máximo de registros (padrão: 1000)
+  Retorna: Array de leituras
+  Resposta (200):
+    {
+      "status": "ok",
+      "count": 144,
+      "data": [
+        {"id": 100, "temperature": 24.1, "humidity": 62.5, ...},
+        {"id": 101, "temperature": 24.3, "humidity": 62.8, ...},
+        ...
+      ]
+    }
+
+GET /api/sensor/status
+  Descrição: Status atual do sensor
+  Autenticação: @login_required
+  Retorna: Estado completo do sensor (DHT11 + Arduino)
+  Resposta (200):
+    {
+      "status": "ONLINE",
+      "is_simulation": false,
+      "sensor_connected": true,
+      "last_error": null,
+      "error_count": 0,
+      "total_readings": 8640,
+      "last_update": "2026-03-07 14:35:22",
+      "arduino": {
+        "status": "ONLINE",
+        "port": "/dev/ttyUSB0",
+        "is_simulation": false,
+        "is_connected": true,
+        "last_value": 523,
+        "last_error": null,
+        "error_count": 0,
+        "total_readings": 4320,
+        "reconnect_attempts": 0,
+        "last_update": "2026-03-07 14:35:20"
+      }
+    }
+
+GET /api/prediction
+  Descrição: Previsões de temperatura/humidade para as próximas 6 horas
+  Autenticação: @login_required
+  Retorna: Dados previstos baseados em histórico
+  Resposta (200):
+    {
+      "status": "ok",
+      "predictions": {
+        "temperature": [25.2, 25.4, 25.6, ...],
+        "humidity": [64.3, 64.5, 64.8, ...],
+        "luminosity": [450, 455, 460, ...]
+      },
+      "timestamp": [
+        "2026-03-07 15:00:00",
+        "2026-03-07 16:00:00",
+        ...
+      ]
+    }
+
+GET /api/alerts
+  Descrição: Alertas recentes (últimos 24 horas)
+  Autenticação: @login_required
+  Parâmetros (Query):
+    - limit: Número máximo de alertas (padrão: 50)
+    - severity: Filtrar por severidade (INFO, WARNING, CRITICAL)
+  Retorna: Array de alertas
+  Resposta (200):
+    {
+      "status": "ok",
+      "count": 3,
+      "data": [
+        {
+          "id": 1,
+          "sensor_type": "temperature",
+          "current_value": 36.2,
+          "limit_type": "MAX",
+          "threshold": 35.0,
+          "message": "Temperatura acima do limite máximo!",
+          "severity": "CRITICAL",
+          "acknowledged": false,
+          "created_at": "2026-03-07 14:00:00"
+        },
+        ...
+      ]
+    }
+
+GET /api/sensor/daily
+  Descrição: Média das leituras do dia (temperatura, humidade)
+  Autenticação: @login_required
+  Retorna: Estatísticas do dia
+  Resposta (200):
+    {
+      "status": "ok",
+      "date": "2026-03-07",
+      "temperature": {
+        "min": 20.1,
+        "max": 28.5,
+        "avg": 24.3,
+        "readings_count": 144
+      },
+      "humidity": {
+        "min": 55.0,
+        "max": 75.3,
+        "avg": 65.1,
+        "readings_count": 144
+      }
+    }
+
+
+================================================================================
+6. SERVIÇOS (LÓGICA DE NEGÓCIO)
+================================================================================
+
+6.1 sensor_service.py - Serviço de Leitura do Sensor
+─────────────────────────────────────────────────────
+
+Responsabilidades:
+  • Ler dados do DHT11 a cada 10 segundos
+  • Simular dados quando sensor não está conectado
+  • Detectar falhas de hardware com tolerância (3 falhas consecutivas)
+  • Armazenar leituras no BD
+  • Gerar alertas específicos para cultivo de alface (warning/error)
+  • Manter estado global do sensor
+
+Variáveis Globais de Controlo:
+  _consecutive_failures = 0       # Contador de falhas seguidas do DHT11
+  _MAX_CONSECUTIVE_FAILURES = 3   # Só marca DESCONECTADO após N falhas
+  _dht_device = None              # Dispositivo DHT11 reutilizável (lazy init)
+
+Classes Principais:
+
+class SensorStatus:
+  Rastreia o estado atual do sensor em tempo real.
+  
+  Atributos:
+    - status: ONLINE | OFFLINE | ERRO | SIMULAÇÃO | DESCONECTADO
+    - is_simulation: bool (True se dados são simulados)
+    - sensor_connected: bool (True se hardware detectado)
+    - last_reading: dict (última leitura válida)
+    - last_error: str (mensagem do último erro)
+    - error_count: int (contador de erros)
+    - total_readings: int (total de leituras bem-sucedidas)
+    - last_update: str (timestamp da última atualização)
+  
+  Métodos:
+    - set_online(reading): Marcar como online com leitura válida
+    - set_simulation(reading): Marcar como simulado
+    - set_error(error_msg): Registar erro
+    - set_disconnected(): Marcar como desconectado (após 3 falhas)
+    - to_dict(): Retornar estado como dicionário
+      (inclui sub-objeto "arduino" com status do Arduino/LDR)
+
+
+Funções Principais:
+
+def read_sensor_real() -> tuple(float, float) | None:
+  Lê temperatura e humidade do sensor DHT11 real via GPIO.
+  Reutiliza o dispositivo DHT11 entre leituras (lazy init).
+  
+  Retorna:
+    (humidity, temperature) ou None se todas as tentativas falharem
+  
+  Comportamento:
+    1. Se _dht_device é None: criar adafruit_dht.DHT11(board.D<GPIO>)
+    2. Tentar ler .temperature e .humidity (3 tentativas, 2s entre cada)
+    3. Se sucesso: retornar (humidity, temperature)
+    4. Se todas falharem: retornar None (dispositivo mantido para próximo ciclo)
+    5. Se erro inesperado: destruir dispositivo (será recriado no próximo ciclo)
+
+def perform_reading() -> dict | None:
+  Executa uma leitura completa (DHT11 + Arduino LDR).
+  
+  Retorna:
+    dict com dados da leitura ou None em falha
+  
+  Comportamento:
+    1. Se SIMULATION_MODE ou !SENSOR_AVAILABLE:
+       └─ Gerar valores simulados realistas
+    2. Se modo real:
+       ├─ Chamar read_sensor_real()
+       ├─ Se None: incrementar _consecutive_failures
+       │  ├─ Se < 3 falhas: manter status anterior (não flicker)
+       │  └─ Se >= 3 falhas: set_disconnected() + alerta error
+       └─ Se sucesso: resetar _consecutive_failures = 0
+    3. Obter luminosidade do Arduino via get_latest_ldr_value()
+    4. Salvar SensorModel.save_reading()
+    5. Verificar limites alface: _check_alerts()
+    6. Atualizar SensorStatus global
+
+def _check_alerts(temperature, humidity, luminosity):
+  Verifica limites específicos para cultivo de alface.
+  
+  Níveis de alerta (config.py):
+    • Valor >= MAX ou <= MIN: AlertModel.create_alert(..., "error")
+    • Valor fora do ideal (IDEAL_MIN/IDEAL_MAX): AlertModel.create_alert(..., "warning")
+    • Valor dentro do ideal: nenhum alerta
+  
+  Mensagens incluem:
+    • Emoji indicativo (🌡️❄️💧🌵☀️🌑)
+    • Valor atual e limite ultrapassado
+    • Descrição do risco para alface (bolting, fungos, estiolamento, etc.)
+
+def read_sensor_simulated() -> tuple(float, float, float):
+  Gera dados simulados realistas de temperatura/humidade/luminosidade.
+  
+  Simulação:
+    • Temperatura: Variação gaussiana em torno de 25°C (σ=2)
+    • Humidade: Variação gaussiana em torno de 65% (σ=8)
+    • Luminosidade: Baseada na hora do dia (dia=500+, noite=50)
+
+  Retorna:
+    (temperature, humidity, luminosity)
+
+
+def _sensor_loop():
+  Loop contínuo que executa a cada 10 segundos.
+  
+  Passos:
+    1. Chamar perform_reading()
+    2. Sleep 10 segundos (config.SENSOR_READ_INTERVAL)
+    3. Repetir
+
+
+def start_sensor_service():
+  Inicia a thread de leitura do sensor.
+  
+  Executado em:
+    └─ app.py → main() durante inicialização
+
+
+def stop_sensor_service():
+  Para a thread de leitura e libera o dispositivo DHT11.
+  
+  Executado em:
+    └─ Shutdown da aplicação Flask
+  
+  Ações:
+    ├─ _running = False
+    ├─ _dht_device.exit() (se existir)
+    └─ _dht_device = None
+
+
+def get_sensor_status() -> dict:
+  Retorna o estado atual do sensor como dicionário.
+  Inclui sub-objeto "arduino" com estado da conexão Arduino/LDR.
+  
+  Usado em:
+    └─ sensor_routes.py → /api/sensor/status, /api/sensor/latest
+
+
+6.2 arduino_serial_service.py - Serviço Arduino (LDR)
+──────────────────────────────────────────────────────
+
+Responsabilidades:
+  • Detectar automaticamente a porta serial do Arduino (USB)
+  • Estabelecer conexão serial via USB (9600 bps)
+  • Ler dados de luminosidade (LDR) enviados pelo Arduino em JSON
+  • Validar e parsear os dados recebidos (formato: {"ldr": 523})
+  • Gerenciar estado da conexão (ONLINE / OFFLINE / SIMULAÇÃO / ERRO SERIAL)
+  • Reconectar automaticamente em caso de desconexão
+  • Detectar quando USB serial NÃO está conectado e informar na dashboard
+
+Classes Principais:
+
+class ArduinoStatus:
+  Rastreia o estado atual da conexão com o Arduino.
+  
+  Constantes de Estado:
+    - ONLINE: Arduino conectado e enviando dados
+    - OFFLINE: Serviço parado
+    - ERROR: Erro de comunicação serial
+    - SIMULATION: Em modo de simulação (SIMULATION_MODE=True)
+    - DISCONNECTED: Arduino não detectado nas portas USB
+  
+  Atributos:
+    - status: Estado atual (uma das constantes acima)
+    - port: Porta serial (ex: "/dev/ttyUSB0") ou None
+    - is_simulation: bool (True se em modo simulação)
+    - is_connected: bool (True se Arduino responde)
+    - last_value: int (último valor LDR lido, 0-1023)
+    - last_error: str (mensagem do último erro)
+    - error_count: int (erros acumulados)
+    - total_readings: int (leituras bem-sucedidas)
+    - reconnect_attempts: int (tentativas de reconexão)
+    - last_update: str (timestamp)
+  
+  Métodos:
+    - set_online(port, value): Arduino respondendo com dados válidos
+    - set_simulation(value): Luminosidade é simulada
+    - set_error(error_msg): Erro de comunicação serial
+    - set_disconnected(): Arduino não encontrado nas portas USB
+    - set_offline(): Serviço parado
+    - to_dict(): Estado como dicionário (enviado ao frontend via API)
+
+Funções Principais:
+
+def detect_arduino_port() -> str | None:
+  Detecta automaticamente a porta serial do Arduino.
+  
+  Procura em:
+    /dev/ttyUSB* (chips FTDI/CH340)
+    /dev/ttyACM* (Arduino Uno/Mega com ATmega16U2 nativo)
+  
+  Retorna: "/dev/ttyUSB0" ou None se não encontrado.
+
+def start_arduino_service():
+  Inicia thread daemon "ArduinoSerialThread" em background.
+  Chamado por: app.py → main() antes do sensor_service.
+
+def stop_arduino_service():
+  Para a thread de comunicação serial.
+  Chamado por: app.py → finally (encerramento).
+
+def get_latest_ldr_value() -> int | None:
+  Retorna o último valor de luminosidade lido do Arduino.
+  Thread-safe (usa lock). Retorna: 0-1023 ou None.
+  Chamado por: sensor_service.py → perform_reading().
+
+def get_arduino_status() -> dict:
+  Retorna estado completo da conexão Arduino como dicionário.
+  Chamado por: sensor_service.py → SensorStatus.to_dict().
+
+def is_arduino_connected() -> bool:
+  Verifica se Arduino está conectado e enviando dados.
+
+
+Comportamento do Loop (_arduino_loop):
+  
+  1. Se SIMULATION_MODE = True:
+     └─ Marca ArduinoStatus como SIMULAÇÃO
+     └─ Dashboard mostra: "Arduino (LDR) — Simulação"
+  
+  2. Se pyserial não disponível:
+     └─ Marca ArduinoStatus como DESCONECTADO
+     └─ Dashboard mostra: "Arduino (LDR) — Desconectado"
+  
+  3. Se Arduino não detectado (USB não conectado):
+     └─ Tenta detectar porta serial
+     └─ Se não encontrar: marca DESCONECTADO
+     └─ Dashboard mostra: "Arduino não detectado nas portas USB"
+     └─ Tenta reconectar com backoff exponencial (5s, 10s, 15s... até 30s)
+  
+  4. Se Arduino conectado:
+     └─ Lê dados JSON a cada 2 segundos
+     └─ Armazena último valor LDR válido
+     └─ Marca ONLINE
+     └─ Dashboard mostra: "Arduino (LDR) — /dev/ttyUSB0 · ONLINE"
+  
+  5. Se erros consecutivos (5+):
+     └─ Desconecta e tenta reconexão
+     └─ Dashboard mostra: "Arduino (LDR) — Erro Serial"
+
+
+6.3 prediction_service.py - Serviço de Previsões
+──────────────────────────────────────────────────
+
+Responsabilidades:
+  • Calcular previsões de temperatura/humidade
+  • Análise de tendências (regressão simples)
+  • Prever próximas 6-24 horas baseadas em histórico
+
+
+Funções Principais:
+
+def get_predictions(hours_ahead: int = 6) -> dict:
+  Gera previsões para os próximas N horas.
+  
+  Parâmetros:
+    - hours_ahead: Horas no futuro a prever (padrão: 6)
+  
+  Lógica:
+    1. Obter últimas 24 horas de histórico (SensorModel.get_latest(144))
+    2. Calcular tendência (delta temperatura/hora)
+    3. Extrapolação linear para horas futuras
+    4. Limitar valores aos extremos observados (sem outliers)
+  
+  Retorna:
+    {
+      "predictions": {
+        "temperature": [25.2, 25.4, 25.6, ...],
+        "humidity": [64.0, 64.2, 64.4, ...],
+        "luminosity": [450, 455, 460, ...]
+      },
+      "confidence": 0.75,  # Confiabilidade (0-1)
+      "timestamp": [...]
+    }
+
+
+================================================================================
+7. MODELOS (CAMADA DE DADOS)
+================================================================================
+
+7.1 sensor_model.py - Modelo para Sensores
+────────────────────────────────────────────
+
+class SensorModel:
+  Operações CRUD para a tabela 'sensor_data'.
+
+  Métodos Estáticos:
+
+  @staticmethod
+  def save_reading(temperature: float, humidity: float, luminosity: float) -> int | None:
+    Salva uma leitura do sensor.
+    
+    INSERT INTO sensor_data (temperature, humidity, luminosity)
+    VALUES (?, ?, ?)
+    
+    Retorna: ID do registro inserido ou None em erro
+
+
+  @staticmethod
+  def get_latest(limit: int = 1) -> list[dict]:
+    Retorna as últimas N leituras (ordenadas por timestamp DESC).
+    
+    SELECT * FROM sensor_data
+    ORDER BY timestamp DESC
+    LIMIT ?
+    
+    Retorna:
+      [
+        {"id": 1, "temperature": 25.5, "humidity": 65.0, ...},
+        {"id": 2, "temperature": 25.3, "humidity": 64.8, ...}
+      ]
+
+
+  @staticmethod
+  def get_by_timerange(start_datetime: str, end_datetime: str) -> list[dict]:
+    Retorna leituras entre dois timestamps.
+    
+    SELECT * FROM sensor_data
+    WHERE timestamp BETWEEN ? AND ?
+    ORDER BY timestamp ASC
+    
+    Parâmetros: Formato "YYYY-MM-DD HH:MM:SS"
+
+
+  @staticmethod
+  def get_daily_stats(date: str) -> dict:
+    Retorna estatísticas do dia (min, max, média).
+    
+    Calcula:
+      - Temperatura: min, max, média
+      - Humidade: min, max, média
+      - Luminosidade: min, max, média
+      - Contagem de leituras
+    
+    Retorna:
+      {
+        "date": "2026-03-07",
+        "temperature": {"min": 20.1, "max": 28.5, "avg": 24.3},
+        "humidity": {...},
+        "luminosity": {...},
+        "readings_count": 144
+      }
+
+
+class AlertModel:
+  Operações CRUD para a tabela 'alerts'.
+
+  Métodos Estáticos:
+
+  @staticmethod
+  def create(sensor_type: str, current_value: float, limit_type: str,
+             threshold: float, message: str, severity: str) -> int | None:
+    Cria um novo alerta no banco.
+    
+    Parâmetros:
+      - sensor_type: "temperature" | "humidity" | "luminosity"
+      - current_value: Valor medido
+      - limit_type: "MIN" | "MAX"
+      - threshold: Valor limite ultrapassado
+      - message: Mensagem descritiva
+      - severity: "INFO" | "WARNING" | "CRITICAL"
+    
+    Exemplo:
+      AlertModel.create(
+        sensor_type="temperature",
+        current_value=36.2,
+        limit_type="MAX",
+        threshold=35.0,
+        message="Temperatura acima do limite máximo!",
+        severity="CRITICAL"
+      )
+    
+    Retorna: ID do alerta inserido
+
+
+  @staticmethod
+  def get_recent(limit: int = 50, hours: int = 24) -> list[dict]:
+    Retorna alertas recentes (últimas N horas).
+    
+    SELECT * FROM alerts
+    WHERE created_at > datetime('now', '-? hours')
+    ORDER BY created_at DESC
+    LIMIT ?
+
+
+  @staticmethod
+  def acknowledge(alert_id: int) -> bool:
+    Marca um alerta como reconhecido pelo utilizador.
+    
+    UPDATE alerts
+    SET acknowledged = 1
+    WHERE id = ?
+
+
+7.2 user_model.py - Modelo para Utilizadores
+──────────────────────────────────────────────
+
+class UserModel:
+  Operações CRUD para a tabela 'users'.
+
+  Métodos Estáticos:
+
+  @staticmethod
+  def create(username: str, email: str, password: str) -> int | None:
+    Cria um novo utilizador.
+    
+    Processa:
+      1. Hash da senha com bcrypt (10 rounds)
+      2. INSERT na tabela users
+      3. Log de criação
+    
+    Retorna: ID do utilizador ou None em erro (username/email duplicados)
+
+
+  @staticmethod
+  def get_by_id(user_id: int) -> dict | None:
+    Retorna utilizador pelo ID.
+
+
+  @staticmethod
+  def get_by_username(username: str) -> dict | None:
+    Retorna utilizador pelo username (case-insensitive).
+
+
+  @staticmethod
+  def get_by_email(email: str) -> dict | None:
+    Retorna utilizador pelo email (case-insensitive).
+
+
+  @staticmethod
+  def verify_password(user: dict, password: str) -> bool:
+    Valida a senha contra o hash bcrypt armazenado.
+    
+    Usa: bcrypt.checkpw() para comparação segura
+    
+    Exemplo:
+      user = UserModel.get_by_username("joao")
+      if UserModel.verify_password(user, "password123"):
+          print("Senha correta")
+
+
+  @staticmethod
+  def update(user_id: int, **kwargs) -> bool:
+    Atualiza campos do utilizador.
+    
+    Campos atualizáveis: email, password, updated_at
+
+
+================================================================================
+8. FRONTEND (TEMPLATES E ESTÁTICA)
+================================================================================
+
+8.1 TEMPLATES HTML (Jinja2)
+─────────────────────────────
+
+Localização: templates/
+
+index.html
+  Página inicial / Landing page
+  Conteúdo:
+    - Bem-vindo ao sistema
+    - Links para login/registo
+    - Descrição brevemente do projeto
+
+login.html
+  Formulário de login
+  Campos:
+    - Username: Text input
+    - Password: Password input
+  Ações:
+    - Submit (POST /login)
+    - Link para registo
+    - Link para recuperação de senha
+
+register.html
+  Formulário de registo
+  Campos:
+    - Username: Text input (3-20 chars)
+    - Email: Email input
+    - Password: Password input (min 8 chars)
+    - Password Confirm: Password input
+  Ações:
+    - Submit (POST /register)
+    - Link para login
+
+recover.html
+  Formulário de recuperação de senha
+  Campos:
+    - Email: Email input
+  Ações:
+    - Submit (POST /recover)
+    - Link para login
+
+dashboard.html
+  Dashboard principal (protegida por @login_required)
+  Seções:
+    1. Sidebar com navegação (Visão Geral, Gráficos, Previsões, Alertas)
+    2. Cards de status: Temperatura, Humidade, Luminosidade, Sensor DHT11
+    3. Card de status do Arduino (LDR) com detecção USB
+    4. Banner de aviso quando em modo simulação
+    5. Média do dia (temperatura, humidade, luminosidade)
+    6. Quick Charts (3 gráficos: temp, humidade, luminosidade)
+    7. Gráficos históricos (6h/12h/24h/48h/7d)
+    8. Previsões inteligentes (3 cards)
+    9. Alertas do sistema
+    10. Tabela de últimas leituras
+
+  Ícones dinâmicos no card DHT11:
+    • ONLINE: ícone broadcast (verde)
+    • SIMULAÇÃO: ícone exclamation-triangle (amarelo/laranja)
+    • DESCONECTADO: ícone x-circle (vermelho)
+    • ERRO: ícone x-circle (vermelho)
+    • OFFLINE: ícone dash-circle (cinzento)
+
+  Card Arduino (LDR):
+    • ONLINE: porta serial + último valor + total leituras (verde)
+    • SIMULAÇÃO: aviso que luminosidade é simulada (amarelo)
+    • DESCONECTADO: "Arduino não detectado nas portas USB" (vermelho)
+    • ERRO SERIAL: detalhes do erro de comunicação (vermelho)
+    • OFFLINE: serviço não iniciado (cinzento)
+
+Framework CSS: Dark Botanical Tech (CSS custom + Bootstrap 5.3.3)
+Bibliotecas JS:
+  - Chart.js 4.4.4: Gráficos interativos
+  - Bootstrap 5.3.3: Componentes e grid
+  - Fetch API: Requisições AJAX
+  - Bootstrap Icons 1.11.3: Ícones
+
+
+8.2 ESTILOS CSS (style.css)
+────────────────────────────
+
+Localização: static/css/style.css
+
+Características:
+  • Responsive design (mobile-first)
+  • Breakpoints: 480px, 768px, 1024px
+  • Cores personalizadas (CSS variables)
+  • Flexbox e Grid para layouts
+  • Animações suaves
+
+Variáveis CSS (tema Dark Botanical Tech):
+  --verde-neon: #8ed926
+  --verde-claro: #c4ff33
+  --verde-accent: #80b910
+  --verde-medio: #4a7c1e
+  --verde-escuro: #2f4e12
+  --verde-fundo: #0d1a0a (fundo principal)
+  --surface-card: rgba(18, 36, 12, 0.65)
+  --alerta-vermelho: #ff4d4d
+  --alerta-amarelo: #ffc940
+  --info-azul: #38bdf8
+
+Classes Principais:
+  .container: Container central com max-width
+  .card: Card para seções (shadow, border-radius)
+  .btn: Botão padrão
+  .btn-primary, .btn-danger: Variações
+  .table: Tabela estilizada
+  .chart-container: Container para gráficos
+  .alert, .alert-info, .alert-warning: Alertas
+  .badge: Badges para status/severidade
+
+
+8.3 SCRIPTS JAVASCRIPT (dashboard.js)
+──────────────────────────────────────
+
+Localização: static/js/dashboard.js
+
+Funcionalidades:
+  • Fetch de dados via API REST (/api/sensor/*)
+  • Atualização automática de gráficos (setInterval 10s)
+  • Renderização de alertas em tempo real
+  • Monitoramento e exibição do status do Arduino (LDR)
+  • Ícones dinâmicos que mudam conforme estado do sensor
+  • Formatação de datas/horas
+  • Navegação entre seções via sidebar
+
+Funções Principais:
+
+function refreshAll():
+  Busca dados de todas as APIs simultâneamente
+  Atualiza gráficos, cards, alertas e previsões
+  Frequência: A cada 10 segundos
+
+function updateSensorStatus(status):
+  Atualiza card do sensor DHT11 com estado atual
+  Muda ícone, cor e texto conforme estado:
+    • ONLINE → ícone broadcast (verde)
+    • SIMULAÇÃO → ícone exclamation-triangle (amarelo)
+    • DESCONECTADO → ícone x-circle (vermelho)
+    • OFFLINE → ícone dash-circle (cinzento)
+  Chama updateArduinoStatus() no final
+
+function updateArduinoStatus(arduino):
+  Atualiza card do Arduino (LDR) com estado da conexão USB
+  Mostra porta serial, último valor LDR, total de leituras
+  Detecta quando USB não está conectado:
+    • ONLINE → "Arduino (LDR) — /dev/ttyUSB0" + porta + valor
+    • SIMULAÇÃO → "Luminosidade simulada" (badge amarelo)
+    • DESCONECTADO → "Não detectado nas portas USB" (badge vermelho)
+    • ERRO SERIAL → Detalhe do erro (badge vermelho)
+    • OFFLINE → "Serviço não iniciado" (badge cinzento)
+
+function updateCharts(data):
+  Atualiza gráficos Chart.js com novos dados
+  6 gráficos: 3 overview + 3 históricos (temp, hum, lum)
+
+function fetchAlerts():
+  Executa fetch para /api/alerts
+  Renderiza alertas em painel dinâmico
+
+
+================================================================================
+9. BIBLIOTECAS E DEPENDÊNCIAS
+================================================================================
+
+9.1 ARQUIVO requirements.txt
+─────────────────────────────
+
+Flask==3.1.0
+  • Framework web minimalista em Python
+  • Roteamento, templates (Jinja2), sessões
+  • Desenvolvido em C (rápido)
+  • Versão 3.1.0 = última versão estável
+
+bcrypt==4.2.1
+  • Hashing seguro de senhas
+  • Resistente a ataques de força bruta
+  • Adaptivo (parâmetro de "custo" ajustável)
+  • Gerador de hashes aleatórios
+
+adafruit-circuitpython-dht==4.0.4
+  • Biblioteca CircuitPython para comunicação com DHT11
+  • Lê dados via GPIO do Raspberry Pi
+  • Substitui a antiga Adafruit_DHT (descontinuada)
+  • Requer adafruit-blinka como camada de compatibilidade
+
+adafruit-blinka==8.46.1
+  • Camada de compatibilidade CircuitPython para Raspberry Pi
+  • Permite usar bibliotecas CircuitPython em Linux/RPi
+
+pyserial==3.5
+  • Comunicação serial com Arduino via USB
+  • Leitura de dados do LDR (luminosidade)
+  • Detecção automática de portas (/dev/ttyUSB*, /dev/ttyACM*)
+  • Multiplataforma (Linux, Windows, macOS)
+
+
+9.2 DEPENDÊNCIAS INDIRETAS (Pelo Flask)
+──────────────────────────────────────────
+
+Werkzeug (WSGI Utilities)
+  • Servidor HTTP embarcado
+  • Ferramentas de desenvolvimento
+  • Status de requisições HTTP
+
+Jinja2 (Template Engine)
+  • Renderização de templates HTML
+  • Variáveis, loops, condicionais em templates
+  • Segurança contra injeção XSS
+
+MarkupSafe
+  • Escaping de HTML/XML
+  • Previne ataques XSS
+
+itsdangerous
+  • Serialização segura de dados
+  • Assinatura de dados (para sessões)
+
+click
+  • Framework para CLI (command-line interface)
+  • Utilizado pelo Flask CLI
+
+blinker
+  • Sistema de sinais/eventos em Python
+  • Usado internamente pelo Flask
+
+
+9.3 BIBLIOTECAS FRONTEND (Carregadas via CDN)
+───────────────────────────────────────────────
+
+Chart.js
+  • Biblioteca de gráficos interativos
+  • Carregado: <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.4/dist/chart.umd.min.js"></script>
+  • Suporta: Line, Bar, Pie, Doughnut charts
+  • Responsivo e animado
+  • Versão: 4.4.4
+
+Bootstrap 5.3.3
+  • Framework CSS para layout e componentes
+  • Grid system, cards, badges, alerts, buttons
+  • Carregado via CDN
+
+Bootstrap Icons 1.11.3
+  • Biblioteca de ícones (thermometer, droplet, sun, broadcast, usb-plug...)
+  • Usados para representar estado dos sensores
+
+Fetch API (Nativa)
+  • API nativa do navegador (ES6+)
+  • Requisições HTTP assíncronas
+  • Melhor alternativa ao XMLHttpRequest
+
+Jinja2 Frontend (Integrado)
+  • Templates server-side renderizados em HTML
+  • Não há template engine frontend (JavaScript vanilla)
+
+
+================================================================================
+10. CONFIGURAÇÕES E PARÂMETROS
+================================================================================
+
+10.1 Arquivo config.py
+───────────────────────
+
+# Flask Configuration
+SECRET_KEY = "estufa-inteligente-chave-secreta-2026"
+  Chave para assinar cookies de sessão
+  Não expor em produção (usar variáveis de ambiente)
+
+DEBUG = True
+  Modo debug ativado (reload automático, error page detalhado)
+  Desativar em produção (DEBUG = False)
+
+HOST = "0.0.0.0"
+  Servidor vinculado a todos os IPs
+  0.0.0.0 permite acesso remoto (de outro computador)
+
+PORT = 5000
+  Porta de escuta do servidor Flask
+  Acessar em: http://localhost:5000
+
+
+# Database Configuration
+DATABASE_PATH = "database/estufa.db"
+  Localização do arquivo SQLite
+  Criado automaticamente na primeira execução
+
+DATABASE_TIMEOUT = 10
+  Timeout para conexões com BD (segundos)
+
+
+# Sensor DHT11 Configuration
+DHT_SENSOR_TYPE = 11
+  Tipo de sensor: 11=DHT11, 22=DHT22
+
+DHT_GPIO_PIN = 4
+  GPIO do Raspberry Pi onde está o DATA do DHT11
+  GPIO4 = Physical Pin 7
+
+SENSOR_READ_INTERVAL = 10
+  Intervalo de leitura em segundos
+  1 leitura a cada 10 segundos = 8.640 por dia
+
+
+# Simulation Mode
+SIMULATION_MODE = True
+  True = Simular dados (quando sensor não está conectado)
+  False = Usar dados reais do DHT11
+  Ativar simulação quando desenvolver sem Raspberry Pi
+
+
+# Alert Thresholds
+TEMP_MIN = 15.0        # Temperatura mínima (°C)
+TEMP_MAX = 35.0        # Temperatura máxima (°C)
+HUMIDITY_MIN = 40.0    # Humidade mínima (%)
+HUMIDITY_MAX = 80.0    # Humidade máxima (%)
+LUMINOSITY_MIN = 200   # Luminosidade mínima
+LUMINOSITY_MAX = 800   # Luminosidade máxima
+
+Quando um valor ultrapassa esses limites, um alerta é criado.
+
+
+# Logging Configuration
+LOG_DIR = "logs/"
+LOG_FILE = "logs/system.log"
+LOG_FORMAT = "%(asctime)s - %(name)s - %(levelname)s - %(message)s"
+LOG_DATE_FORMAT = "%Y-%m-%d %H:%M:%S"
+
+Logs salvos em arquivo com rotação automática
+Máximo: 5MB por arquivo, até 3 backups mantidos
+
+
+# Arduino Configuration (Comunicação Serial USB)
+ARDUINO_BAUD_RATE = 9600
+  Velocidade da porta serial (deve combinar com firmware Arduino)
+
+ARDUINO_TIMEOUT = 3
+  Timeout para leitura serial (segundos)
+
+ARDUINO_READ_INTERVAL = 2
+  Intervalo entre leituras do Arduino (segundos)
+  1 leitura a cada 2 segundos = 43.200 leituras por dia
+
+ARDUINO_RECONNECT_DELAY = 5
+  Tempo entre tentativas de reconexão (segundos)
+  Backoff exponencial: 5s, 10s, 15s... até máximo 30s
+
+ARDUINO_MAX_RECONNECT_ATTEMPTS = 10
+  Máximo de tentativas de reconexão antes de usar simulação
+
+
+================================================================================
+11. FLUXO DE EXECUÇÃO COMPLETO
+================================================================================
+
+11.1 STARTUP (Inicialização)
+──────────────────────────────
+
+1. Utilizador executa: python app.py
+
+2. app.py → main():
+   ├─ setup_logging()
+   │  ├─ Cria diretório logs/
+   │  ├─ Configura handlers (arquivo + console)
+   │  └─ Log inicial: "ZALATA - SISTEMA DE MONITORAMENTO"
+   │
+   ├─ init_db()
+   │  ├─ Abre database/estufa.db
+   │  ├─ Executa schema.sql (CREATE TABLE IF NOT EXISTS)
+   │  ├─ Cria tabelas: users, sensor_data, alerts
+   │  └─ Log: "Base de dados inicializada"
+   │
+   ├─ create_app() → app = Flask(__name__)
+   │  ├─ Configura Flask com templates/ e static/
+   │  ├─ Define secret_key e cookies seguros
+   │  ├─ Registra blueprints (auth, sensor, dashboard)
+   │  └─ Retorna app configurado
+   │
+   ├─ start_sensor_service()
+   │  ├─ Inicia thread sensor_thread()
+   │  ├─ Thread entra em loop infinito (10s interval)
+   │  └─ Começa a ler DHT11 e armazenar dados
+   │
+   ├─ start_arduino_service()
+   │  ├─ Inicia thread ArduinoSerialThread (daemon)
+   │  ├─ Se SIMULATION_MODE: marca estado SIMULAÇÃO
+   │  ├─ Se pyserial indisponível: marca DESCONECTADO
+   │  ├─ Detecta porta serial automaticamente
+   │  └─ Começa a ler LDR do Arduino a cada 2s
+   │
+   └─ app.run(host="0.0.0.0", port=5000)
+      ├─ Inicia servidor Werkzeug
+      ├─ Vincula a 0.0.0.0:5000
+      ├─ Fica aguardando requisições HTTP
+      └─ Log: "Running on http://0.0.0.0:5000"
+
+
+11.2 FLUXO DE LOGIN
+─────────────────────
+
+1. Utilizador acessa http://localhost:5000/
+
+2. Flask roteia para routes/dashboard_routes.py:
+   ├─ GET / → dashboard_bp.index()
+   ├─ Verifica @login_required decorator
+   ├─ session["user_id"] não existe
+   └─ Redireciona para /login
+
+3. Utilizador acessa http://localhost:5000/login
+
+4. Flask roteia para routes/auth_routes.py:
+   ├─ GET /login → auth_bp.login()
+   ├─ Renderiza template login.html
+   │  └─ Formulário com fields: username, password
+   └─ Utilizador preenche e faz submit
+
+5. POST /login → auth_routes.login():
+   ├─ Extrai username, password do form request.form
+   ├─ UserModel.get_by_username(username)
+   │  ├─ Query: SELECT * FROM users WHERE username = ?
+   │  └─ Retorna: {"id": 1, "username": "joao", ...} ou None
+   ├─ Se não encontrado:
+   │  └─ flash("Utilizador não encontrado")
+   ├─ UserModel.verify_password(user, password)
+   │  ├─ Extrai Hash: user["password_hash"]
+   │  ├─ Usa bcrypt.checkpw(password.encode(), hash)
+   │  └─ Retorna: True ou False
+   ├─ Se password válida:
+   │  ├─ session["user_id"] = user["id"]
+   │  ├─ Log: "Utilizador joao fez login"
+   │  └─ redirect("/dashboard")
+   └─ Se fallha: volta para login com erro
+
+
+11.3 FLUXO DE LEITURA DE SENSOR (Background Thread)
+──────────────────────────────────────────────────────
+
+Thread _sensor_loop() executa continuamente:
+
+Loop a cada 10 segundos:
+
+1. perform_reading():
+   ├─ Se SENSOR_AVAILABLE e não SIMULATION_MODE:
+   │  ├─ read_sensor_real(): DHT11 via adafruit_dht (dispositivo reutilizável)
+   │  ├─ 3 tentativas de leitura com 2s entre cada
+   │  ├─ Se sucesso: resetar _consecutive_failures = 0
+   │  │  └─ SensorStatus.set_online(reading)
+   │  └─ Se falhar:
+   │     ├─ _consecutive_failures += 1
+   │     ├─ Se < 3: manter status anterior (não flicker)
+   │     └─ Se >= 3: SensorStatus.set_disconnected() + alerta error
+   │
+   └─ Se falhar ou SIMULATION_MODE:
+      ├─ read_sensor_simulated()
+      ├─ Gera valores aleatórios realistas
+      └─ SensorStatus.set_simulation(reading)
+
+2. SensorModel.save_reading(temperature, humidity, luminosity):
+   ├─ INSERT INTO sensor_data (temp, humid, luminos) VALUES (...)
+   └─ BD armazena reading com timestamp automático
+
+3. _check_alerts() — Limites para cultivo de alface:
+   ├─ if temperature >= TEMP_MAX (30°C) ou <= TEMP_MIN (10°C):
+   │  └─ AlertModel.create_alert(..., "error") → Crítico!
+   ├─ if temperature > TEMP_IDEAL_MAX (24°C) ou < TEMP_IDEAL_MIN (15°C):
+   │  └─ AlertModel.create_alert(..., "warning") → Fora do ideal
+   ├─ [mesma lógica para humidade: 50/60/80/90%]
+   └─ [mesma lógica para luminosidade: 200/300/700/850]
+
+4. Log da leitura:
+   └─ logger.info(f"Leitura: T=25.5°C, H=65.3%, L=450")
+
+5. Sleep por 10 segundos
+
+6. Repetir
+
+
+11.4 FLUXO DE REQUISIÇÃO API (GET /api/sensor/latest)
+────────────────────────────────────────────────────────
+
+1. Cliente JavaScript (em dashboard.html) executa:
+   ```javascript
+   fetch('/api/sensor/latest')
+   ```
+
+2. Flask roteia para routes/sensor_routes.py:
+   └─ GET /api/sensor/latest → sensor_bp.api_sensor_latest()
+
+3. @login_required decorator:
+   ├─ Verifica session["user_id"]
+   ├─ Se não existe: retorna erro 403
+   └─ Se existe: continua para a função
+
+4. api_sensor_latest():
+   ├─ SensorModel.get_latest(1)
+   │  ├─ Query: SELECT * FROM sensor_data ORDER BY timestamp DESC LIMIT 1
+   │  └─ Retorna: [{"id": 1000, "temperature": 25.5, ...}]
+   ├─ get_sensor_status()
+   │  └─ Retorna estado global da thread do sensor
+   └─ return jsonify({...})
+
+5. Retorna JSON:
+   ```json
+   {
+     "status": "ok",
+     "data": {
+       "id": 1000,
+       "temperature": 25.5,
+       "humidity": 65.3,
+       "luminosity": 450.0,
+       "timestamp": "2026-03-07 14:30:00"
+     },
+     "sensor_status": {
+       "status": "ONLINE",
+       "is_simulation": false,
+       "sensor_connected": true
+     }
+   }
+   ```
+
+6. Cliente JavaScript recebe JSON:
+   ├─ Extrai dados
+   ├─ Atualiza elementos HTML
+   ├─ Renderiza gráficos com Chart.js
+   └─ Agenda próxima requisição em 5s
+
+
+11.5 FLUXO DE RENDERIZAÇÃO DA DASHBOARD
+─────────────────────────────────────────
+
+1. Utilizador autenticado acessa http://localhost:5000/dashboard
+
+2. Flask roteia para routes/dashboard_routes.py:
+   └─ GET /dashboard → dashboard_bp.dashboard()
+
+3. @login_required verifica autenticação
+
+4. dashboard():
+   ├─ Extrai user_id da session
+   ├─ SensorModel.get_latest(50)
+   │  └─ Últimas 50 leituras para renderizar tabela inicial
+   ├─ SensorModel.get_daily_stats("2026-03-07")
+   │  └─ Estatísticas: min/max/média do dia
+   ├─ AlertModel.get_recent(limit=10, hours=24)
+   │  └─ Alertas das últimas 24 horas
+   └─ render_template("dashboard.html", data={...})
+
+5. Jinja2 renderiza dashboard.html:
+   ├─ Substitui variáveis {{ data.temperature }}
+   ├─ Loop através de alertas {% for alert in alerts %}
+   ├─ Inclui CSS (static/css/style.css)
+   ├─ Inclui JavaScript (static/js/dashboard.js)
+   └─ Retorna HTML completo
+
+6. Navegador recebe HTML:
+   ├─ Renderiza página
+   ├─ JavaScript de dashboard.js executa:
+   │  ├─ fetch('/api/sensor/latest') a cada 5s
+   │  ├─ fetch('/api/sensor/history?hours=24') para gráficos
+   │  ├─ fetch('/api/alerts') para alertas
+   │  └─ Atualiza UI em tempo real
+   └─ Apresenta ao utilizador
+
+
+================================================================================
+12. EXEMPLO DE OPERAÇÃO COMPLETA (Minuto a Minuto)
+================================================================================
+
+00:00 - Sistema iniciado
+       └─ app.py started, sensor_thread() running, BD criada
+
+00:10 - Primeira leitura de sensor
+       ├─ sensor_thread(): read_sensor() = (25.0, 65.5, 450)
+       ├─ SensorModel.save_reading() insere BD
+       ├─ Nenhum alerta (valores dentro dos limites)
+       └─ Log: "Leitura salva: T=25.0°C, H=65.5%, L=450"
+
+00:20 - João acessa sistema
+       ├─ GET http://localhost:5000/
+       ├─ Redireciona para /login (não autenticado)
+       ├─ João preenche formulário
+       ├─ POST /login com username="joao", password="senha123"
+       ├─ UserModel.verify_password() = True
+       ├─ session["user_id"] = 1
+       └─ Redireciona para /dashboard
+
+00:25 - Dashboard carregada
+       ├─ render_template("dashboard.html")
+       ├─ SensorModel.get_latest(50) → últimas leituras
+       ├─ Página renderizada com dados iniciais
+       ├─ JavaScript dashboard.js inicia
+       └─ Primeiros gráficos traçados
+
+00:30 - Temperatura sobe para 27.5°C (aviso para alface)
+       ├─ _sensor_loop(): perform_reading() = (27.5, 62.1, 480)
+       ├─ SensorModel.save_reading() insere BD
+       ├─ _check_alerts(): 27.5 > TEMP_IDEAL_MAX (24.0) → warning
+       ├─ AlertModel.create("🌡️ Temperatura acima do ideal para alface: 27.5°C
+       │   (ideal: 15–24°C). Monitore — acima de 30°C causa bolting.", "warning")
+       ├─ SensorStatus.set_online(reading)
+       └─ Log: "Leitura [sensor real]: T=27.5°C, H=62.1%, L=480"
+
+00:32 - João vê alerta na dashboard
+       ├─ fetch('/api/sensor/latest') retorna última leitura
+       ├─ Dashboard atualiza: T=27.5°C (badge warning)
+       ├─ fetch('/api/alerts') traz novo alerta warning
+       ├─ Alerta aparece com ícone 🌡️ e nível "warning"
+       └─ João aumenta ventilação da estufa
+
+00:35 - Temperatura continua subindo para 31.0°C (CRÍTICO!)
+       ├─ _sensor_loop(): perform_reading() = (31.0, 58.0, 500)
+       ├─ _check_alerts(): 31.0 >= TEMP_MAX (30.0) → error
+       ├─ AlertModel.create("🌡️ Temperatura CRÍTICA para alface: 31.0°C
+       │   (máx: 30°C). Risco de pendoamento precoce!", "error")
+       └─ Alerta error aparece em vermelho na dashboard
+
+00:40 - Temperatura normaliza
+       ├─ sensor_thread(): read_sensor() = (28.5, 68.0, 500)
+       ├─ SensorModel.save_reading() insere BD
+       ├─ Valor dentro dos limites
+       └─ Sem novo alerta
+
+01:00 - João acessa API de previsões
+       ├─ fetch('/api/prediction?hours_ahead=6')
+       ├─ prediction_service.get_predictions() calcula tendência
+       ├─ Retorna previsão: Temperatura subirá para ~27°C nas próximas 6h
+       ├─ João analisa padrão (aquecimento diurno)
+       └─ Prepara-se para próxima subida
+
+
+================================================================================
+13. RESUMO TÉCNICO E CHECKLIST
+================================================================================
+
+HARDWARE:
+  ✓ Raspberry Pi 4B (2GB+ RAM) com Raspberry Pi OS
+  ✓ Sensor DHT11 conectado ao GPIO4 (Physical Pin 7)
+  ✓ Resistor 10kΩ pull-up entre VCC e GPIO4 (dados)
+  ✓ Arduino Uno/Nano/Mega com firmware ldr_reader.ino
+  ✓ Sensor LDR conectado ao pino A0 do Arduino
+  ✓ Resistor 10kΩ no divisor de tensão (LDR + resistor)
+  ✓ Cabo USB (Arduino → Raspberry Pi) para serial
+  ✓ Fonte 5V/3A para alimentação Raspberry Pi
+  ✓ Cartão microSD 16GB+ com OS
+
+BACKEND (Python/Flask):
+  ✓ Python 3.9+
+  ✓ Flask 3.1.0 (framework web)
+  ✓ SQLite 3 (banco de dados local)
+  ✓ bcrypt 4.2.1 (hash de senhas)
+  ✓ pyserial 3.5 (comunicação serial com Arduino)
+  ✓ adafruit-circuitpython-dht 4.0.4 + adafruit-blinka 8.46.1 (leitura do sensor)
+  ✓ Logging com RotatingFileHandler
+
+BANCO DE DADOS:
+  ✓ SQLite: database/estufa.db
+  ✓ Tabelas: users, sensor_data, alerts
+  ✓ Schema: database/schema.sql
+  ✓ Auto-increment nas chaves primárias
+
+APLICAÇÃO WEB:
+  ✓ 7 Rotas HTTP: /, /login, /register, /logout, /recover, /dashboard
+  ✓ 6 APIs REST: /api/sensor/*, /api/alerts, /api/prediction
+  ✓ 3 Serviços: sensor_service.py, arduino_serial_service.py, prediction_service.py
+  ✓ 3 Modelos: SensorModel, UserModel, AlertModel
+  ✓ Cultura ativa: Alface (Lactuca sativa) com limites calibrados
+  ✓ Alertas com 2 níveis: warning (fora do ideal) e error (crítico)
+  ✓ Tolerância a falhas DHT11: só DESCONECTADO após 3 falhas seguidas
+
+FRONTEND:
+  ✓ 5 Templates HTML com Jinja2
+  ✓ CSS Dark Botanical Tech (responsivo, Bootstrap 5)
+  ✓ JavaScript vanilla (Fetch API)
+  ✓ Gráficos (Chart.js 4.4.4 via CDN)
+  ✓ Ícones dinâmicos (Bootstrap Icons 1.11.3)
+  ✓ Card de status Arduino com detecção USB serial
+  ✓ Atualizações em tempo real (10s interval)
+
+SEGURANÇA:
+  ✓ Senhas: Hashing bcrypt (10 rounds)
+  ✓ Sessões: Cookies HTTPONLY + SAMESITE
+  ✓ Autenticação: Decorator @login_required
+  ✓ Validação: Email regex, username pattern, password strength
+  ✓ CSRF: Proteção nativa do Flask
+
+LOGGING & MONITORING:
+  ✓ Arquivo de log: logs/system.log (rotação automática)
+  ✓ Console output em tempo real
+  ✓ Rastreamento de sensor status (DHT11 + Arduino/LDR)
+  ✓ Monitoramento de conexão USB Serial do Arduino
+  ✓ Contagem de erros e leituras (ambos os sensores)
+  ✓ Contagem de falhas consecutivas do DHT11 (tolerância anti-flicker)
+  ✓ Tentativas de reconexão do Arduino logadas
+  ✓ Timestamps em todos os eventos
+
+================================================================================
+14. COMO USAR O SISTEMA
+================================================================================
+
+INSTALAÇÃO:
+  1. Clone/coloque os arquivos no Raspberry Pi
+  2. cd projetoEstufa
+  3. pip install -r requirements.txt
+  4. (No RPi) sudo apt install libgpiod2
+  5. Carregar firmware no Arduino:
+     a. Abrir arduino/ldr_reader.ino no Arduino IDE
+     b. Selecionar placa (Uno/Nano/Mega) e porta
+     c. Carregar (Upload)
+     d. Conectar Arduino ao Raspberry Pi via cabo USB
+  6. python app.py
+
+ACESSO:
+  • http://localhost:5000 (localmente no RPi)
+  • http://<IP-DO-RPI>:5000 (de outro computador na rede)
+
+PRIMEIRO ACESSO:
+  1. Clique em "Registar"
+  2. Preencha: username, email, senha (min 8 chars)
+  3. Clique em "Registar"
+  4. Volte para "Login"
+  5. Use credenciais para fazer login
+  6. Acesse Dashboard
+
+MONITORAMENTO:
+  • Dashboard em tempo real com gráficos
+  • Banner "Cultura Ativa: Alface" no topo da dashboard
+  • Alertas específicos para alface com emojis (🌡️❄️💧🌵☀️🌑)
+  • Dois níveis: warning (fora do ideal) e error (crítico para alface)
+  • Histórico de 24 horas sempre disponível
+  • Previsões para próximas 6 horas
+
+MODO SIMULAÇÃO:
+  • Em config.py, defina SIMULATION_MODE = True
+  • Sistema gera dados aleatórios para testes
+  • Não requer sensor real nem GPIO
+  • Arduino mostra estado "SIMULAÇÃO" no dashboard
+  • Ícone do DHT11 muda para triângulo de aviso (amarelo)
+  • Perfeito para desenvolvimento em desktop
+
+VERIFICAÇÃO DO ARDUINO:
+  • Se o Arduino está conectado via USB:
+    → Dashboard mostra "Arduino (LDR) — /dev/ttyUSB0 · ONLINE" (verde)
+  • Se o cabo USB não está conectado:
+    → Dashboard mostra "Arduino não detectado nas portas USB" (vermelho)
+  • Para verificar no terminal:
+    $ ls /dev/ttyUSB* /dev/ttyACM*
+    (deve listar a porta do Arduino)
+
+
+================================================================================
+FIM DA DOCUMENTAÇÃO
+================================================================================
+
+Para suporte e dúvidas, consulte:
+  • README.md - Informações gerais
+  • HARDWARE.md - Detalhes do sensor DHT11 e ligação GPIO
+  • HARDWARE_LDR.md - Detalhes do Arduino + LDR e circuito
+  • SETUP.md - Guia de instalação
+  • RUN.md - Como executar o sistema
+  • Código-fonte (comentado em português)
+
+Desenvolvido em: Fevereiro-Março 2026
+Última atualização: 09/03/2026
+Versão: 3.0 (Zalata + Alface + DHT11 tolerância)

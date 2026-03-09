@@ -1,0 +1,192 @@
+/* 1. FONTES - carregamento correto */
+@import url("https://fonts.googleapis.com/css2?family=Electrolize&family=Inter:wght@300;400;500;600;700&display=swap");
+
+:root {
+    --cor-fundo: #4a7c1e;
+    --cor-fundo-esc: #2f4e12;
+    --cor-letra: #c4ff33;
+    --primaria: #8ed926;
+    --primaria-esc: #6bb21d;
+    --acentuada: #80b910ff;
+    --brilho: #ffff66;
+    --texto-prim: #ffffff;
+    --texto-sec: #d4e8c8;
+    --transicao: all 0.38s cubic-bezier(0.16, 1, 0.3, 1);
+    --fonte-titulo: "Electrolize", sans-serif;
+    --fonte-corpo: "Inter", sans-serif;
+    --shadow-suave: 0 8px 32px rgba(0, 0, 0, 0.25);
+}
+
+/* 2. RESET */
+* {
+    margin: 0;
+    padding: 0;
+    box-sizing: border-box;
+}
+
+html {
+    scroll-behavior: smooth;
+}
+
+body {
+    /* IMAGEM DE FUNDO PARA TODO O SITE */
+    background-image:
+        linear-gradient(rgba(0, 0, 0, 0.4), rgba(0, 0, 0, 0.4)),
+        /* Overlay para legibilidade */
+        url("/home/pj_verse23/Projeto Estufa Inteligente/close-up-green-plant-with-spiral-design.jpg");
+
+    background-attachment: fixed;
+    background-size: cover;
+    background-position: center center;
+    background-repeat: no-repeat;
+    background-color: var(--cor-fundo);
+
+    color: var(--texto-prim);
+    font-family: var(--fonte-corpo);
+    line-height: 1.6;
+    min-height: 100dvh;
+}
+
+/* 3. HEADER */
+header {
+    position: fixed;
+    inset: 0 0 auto 0;
+    background: rgba(15, 32, 8, 0.85);
+    backdrop-filter: blur(16px);
+    -webkit-backdrop-filter: blur(16px);
+    border-bottom: 1px solid rgba(140, 200, 40, 0.18);
+    z-index: 1000;
+    padding: 1.1rem 0;
+}
+
+.container {
+    max-width: 1280px;
+    margin: 0 auto;
+    padding: 0 1.5rem;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 2rem;
+}
+
+.logo {
+    color: var(--primaria);
+    font-family: var(--fonte-titulo);
+    font-size: clamp(1.5rem, 5vw, 1.9rem);
+    font-weight: 700;
+    text-decoration: none;
+    display: flex;
+    align-items: center;
+    gap: 0.6rem;
+    letter-spacing: -0.5px;
+}
+
+/* 4. HERO */
+.hero-section {
+    min-height: 100dvh;
+    padding: 8rem 1.5rem 4rem;
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    align-items: flex-start;
+    max-width: 1280px;
+    margin: 0 auto;
+    /* Removi os radiais antigos para não conflitar com a imagem,
+       mas você pode reativar se quiser luzes coloridas sobre a foto */
+}
+
+.hero-title {
+    font-family: var(--fonte-titulo);
+    font-size: clamp(2.8rem, 9vw, 5.5rem);
+    font-weight: 700;
+    line-height: 1.05;
+    letter-spacing: -1.5px;
+    margin-bottom: 1.2rem;
+    text-shadow: 0 4px 20px rgba(0, 0, 0, 0.5); /* Sombra para dar profundidade */
+}
+
+.hero-title span {
+    color: var(--primaria);
+    display: block;
+}
+
+.hero-description {
+    font-size: clamp(1.1rem, 3vw, 1.35rem);
+    max-width: 620px;
+    color: var(--texto-sec);
+    margin-bottom: 2.8rem;
+    border-left: 4px solid var(--acentuada);
+    padding-left: 1.4rem;
+    font-weight: 400;
+    background: rgba(0, 0, 0, 0.4);
+}
+
+/* 5. BOTÕES */
+.btn-container {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 1.4rem;
+}
+
+.btn:hover {
+    color: var(--cor-fundo-esc);
+    background: var(--brilho);
+    transition: var(--transicao);
+}
+
+.btn {
+    padding: 1rem 2.4rem;
+    background: var(--acentuada);
+    color: white;
+    text-decoration: none;
+    border-radius: 15px;
+    font-size: 0.98rem;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 1px;
+    border: 1px solid rgba(255, 255, 255, 0.12);
+    box-shadow: var(--shadow-suave);
+}
+
+.btn-alt:hover {
+    color: var(--cor-fundo-esc);
+    background: var(--brilho);
+    transition: var(--transicao);
+    border-color: var(--cor-fundo-esc);
+}
+
+.btn-alt {
+    background: rgba(
+        0,
+        0,
+        0,
+        0.3
+    ); /* Um pouco de fundo no botão transparente */
+    border: 2px solid var(--primaria);
+    border-radius: 15px;
+    color: var(--primaria);
+}
+
+/* Restante do código (nav, footer, media queries) mantido conforme original... */
+nav a {
+    color: var(--texto-sec);
+    text-decoration: none;
+    font-size: 0.95rem;
+    transition: var(--transicao);
+    padding: 1rem 1rem;
+}
+nav a:hover {
+    color: var(--brilho);
+}
+
+footer {
+    padding: 5rem 1.5rem 3rem;
+    background: rgba(
+        0,
+        0,
+        0,
+        0.4
+    ); /* Escureci o footer para separar do conteúdo */
+    text-align: center;
+    border-top: 1px solid rgba(140, 200, 40, 0.12);
+}

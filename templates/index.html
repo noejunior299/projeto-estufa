@@ -1,0 +1,379 @@
+<!DOCTYPE html>
+<html lang="pt">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="description" content="Zalata — Monitoramento inteligente de estufas. Controle total sobre temperatura, humidade e luminosidade em tempo real.">
+    <title>Zalata · Sistema de Monitoramento</title>
+
+    <!-- Fonts -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Electrolize&family=Inter:wght@300;400;500;600;700;800&display=swap" rel="stylesheet">
+
+    <!-- Bootstrap Icons -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.css" rel="stylesheet">
+
+    <!-- Design System -->
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
+</head>
+
+<body class="landing-page">
+
+    <!-- ═══ NAVBAR ═══ -->
+    <nav class="landing-nav" id="mainNav">
+        <div class="container">
+            <a href="#" class="brand">
+                <span class="leaf">🌱</span> ZALATA
+            </a>
+
+            <button class="nav-toggle" id="navToggle" aria-label="Menu">
+                <i class="bi bi-list"></i>
+            </button>
+
+            <div class="nav-links" id="navLinks">
+                <a href="#features">Funcionalidades</a>
+                <a href="#about">Sobre</a>
+                <a href="#tech">Tecnologia</a>
+                <a href="{{ url_for('auth.login') }}">Login</a>
+                <a href="{{ url_for('auth.register') }}" class="nav-cta">Cadastre-se</a>
+            </div>
+        </div>
+    </nav>
+
+
+    <!-- ═══ HERO ═══ -->
+    <section class="hero" id="hero">
+        <div class="container">
+
+            <div class="hero-content">
+                <div class="hero-badge">
+                    <i class="bi bi-circle-fill"></i>
+                    Raspberry Pi 4 • DHT11
+                </div>
+
+                <h1>
+                    Estufa
+                    <span class="accent">Inteligente</span>
+                </h1>
+
+                <p class="hero-desc">
+                    Controle total sobre temperatura, humidade e luminosidade
+                    da sua cultura — tudo em tempo real, direto no ecrã.
+                </p>
+
+                <div class="hero-actions">
+                    <a href="{{ url_for('auth.register') }}" class="btn-primary-green">
+                        <i class="bi bi-rocket-takeoff"></i> Começar Agora
+                    </a>
+                    <a href="#features" class="btn-outline-green">
+                        <i class="bi bi-arrow-down-circle"></i> Saiba Mais
+                    </a>
+                </div>
+
+                <div class="hero-metrics">
+                    <div class="metric-card">
+                        <div class="metric-icon temp">
+                            <i class="bi bi-thermometer-half"></i>
+                        </div>
+                        <div>
+                            <span class="metric-label">Temperatura</span>
+                            <span class="metric-sub">Monitoramento 24/7</span>
+                        </div>
+                    </div>
+                    <div class="metric-card">
+                        <div class="metric-icon humi">
+                            <i class="bi bi-droplet-half"></i>
+                        </div>
+                        <div>
+                            <span class="metric-label">Humidade</span>
+                            <span class="metric-sub">Controlo preciso</span>
+                        </div>
+                    </div>
+                    <div class="metric-card">
+                        <div class="metric-icon lumi">
+                            <i class="bi bi-sun"></i>
+                        </div>
+                        <div>
+                            <span class="metric-label">Luminosidade</span>
+                            <span class="metric-sub">Sensor de luz</span>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <div class="hero-visual">
+                <div class="hero-visual-inner">
+                    <div class="hero-glow"></div>
+                    <div class="hero-center-icon">
+                        <i class="bi bi-house-heart"></i>
+                    </div>
+                    <div class="sensor-ring sensor-ring-1">
+                        <div class="sensor-dot"><i class="bi bi-thermometer" style="color:#ff6b6b"></i></div>
+                    </div>
+                    <div class="sensor-ring sensor-ring-2">
+                        <div class="sensor-dot"><i class="bi bi-droplet" style="color:#38bdf8"></i></div>
+                    </div>
+                    <div class="sensor-ring sensor-ring-3">
+                        <div class="sensor-dot"><i class="bi bi-sun" style="color:#ffc940"></i></div>
+                    </div>
+                </div>
+            </div>
+
+        </div>
+    </section>
+
+
+    <!-- ═══ FEATURES ═══ -->
+    <section class="section features-section" id="features">
+        <div class="container">
+            <div class="section-badge">Funcionalidades</div>
+            <h2 class="section-title">Tudo para a sua estufa</h2>
+            <p class="section-desc">
+                Sensores reais, dados em tempo real, gráficos interativos
+                e algoritmos de previsão num único painel.
+            </p>
+
+            <div class="features-grid">
+                <div class="feature-card">
+                    <div class="feature-icon" style="background:rgba(255,77,77,0.1); color:#ff6b6b;">
+                        <i class="bi bi-thermometer-high"></i>
+                    </div>
+                    <h3>Temperatura em Tempo Real</h3>
+                    <p>Monitoramento contínuo com DHT11. Alertas automáticos quando os valores excedem os limites definidos.</p>
+                </div>
+
+                <div class="feature-card">
+                    <div class="feature-icon" style="background:rgba(56,189,248,0.1); color:#38bdf8;">
+                        <i class="bi bi-moisture"></i>
+                    </div>
+                    <h3>Controlo de Humidade</h3>
+                    <p>Acompanhe os níveis de humidade com precisão. Essencial para manter condições ótimas de cultivo.</p>
+                </div>
+
+                <div class="feature-card">
+                    <div class="feature-icon" style="background:rgba(255,201,64,0.1); color:#ffc940;">
+                        <i class="bi bi-brightness-high"></i>
+                    </div>
+                    <h3>Sensor de Luminosidade</h3>
+                    <p>Meça a intensidade luminosa e garanta que as suas plantas recebam a quantidade ideal de luz.</p>
+                </div>
+
+                <div class="feature-card">
+                    <div class="feature-icon" style="background:rgba(142,217,38,0.1); color:#8ed926;">
+                        <i class="bi bi-graph-up-arrow"></i>
+                    </div>
+                    <h3>Gráficos Históricos</h3>
+                    <p>Visualize tendências com Chart.js. Histórico completo das leituras para análise detalhada.</p>
+                </div>
+
+                <div class="feature-card">
+                    <div class="feature-icon" style="background:rgba(168,85,247,0.1); color:#a855f7;">
+                        <i class="bi bi-cpu"></i>
+                    </div>
+                    <h3>Previsão Inteligente</h3>
+                    <p>Média móvel e regressão linear para antecipar mudanças ambientais antes que aconteçam.</p>
+                </div>
+
+                <div class="feature-card">
+                    <div class="feature-icon" style="background:rgba(59,130,246,0.1); color:#3b82f6;">
+                        <i class="bi bi-bell"></i>
+                    </div>
+                    <h3>Alertas Automáticos</h3>
+                    <p>Receba alertas quando temperatura, humidade ou luminosidade saírem dos valores ideais.</p>
+                </div>
+            </div>
+        </div>
+    </section>
+
+
+    <!-- ═══ ABOUT ═══ -->
+    <section class="section about-section" id="about">
+        <div class="container">
+            <div class="section-badge">Sobre o Projeto</div>
+            <h2 class="section-title">O que é a Zalata?</h2>
+            <p class="section-desc">
+                Um sistema de monitoramento ambiental para estufas inteligentes,
+                construído com Raspberry Pi 4 e sensores DHT11.
+            </p>
+
+            <div class="about-grid">
+                <div class="about-list">
+                    <div class="about-item">
+                        <div class="about-item-icon">
+                            <i class="bi bi-clock-history"></i>
+                        </div>
+                        <div>
+                            <h4>Monitoramento 24 horas</h4>
+                            <p>Leituras automáticas a cada 10 segundos, todas armazenadas em banco de dados SQLite.</p>
+                        </div>
+                    </div>
+                    <div class="about-item">
+                        <div class="about-item-icon">
+                            <i class="bi bi-phone"></i>
+                        </div>
+                        <div>
+                            <h4>Interface web moderna</h4>
+                            <p>Dashboard responsivo acessível de qualquer dispositivo na rede local.</p>
+                        </div>
+                    </div>
+                    <div class="about-item">
+                        <div class="about-item-icon">
+                            <i class="bi bi-piggy-bank"></i>
+                        </div>
+                        <div>
+                            <h4>Baixo custo</h4>
+                            <p>Construído com hardware acessível: Raspberry Pi 4 + sensor DHT11.</p>
+                        </div>
+                    </div>
+                    <div class="about-item">
+                        <div class="about-item-icon">
+                            <i class="bi bi-shield-lock"></i>
+                        </div>
+                        <div>
+                            <h4>Seguro por padrão</h4>
+                            <p>Autenticação com bcrypt, sessões protegidas e controlo de acesso completo.</p>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="arch-card">
+                    <h4><i class="bi bi-terminal"></i> ARQUITETURA</h4>
+                    <div class="arch-list">
+                        <div class="arch-list-item">
+                            <i class="bi bi-caret-right-fill"></i>
+                            <span>Raspberry Pi 4 + Sensor DHT11</span>
+                        </div>
+                        <div class="arch-list-item">
+                            <i class="bi bi-caret-right-fill"></i>
+                            <span>Python 3 + Flask (Backend)</span>
+                        </div>
+                        <div class="arch-list-item">
+                            <i class="bi bi-caret-right-fill"></i>
+                            <span>SQLite (Banco de dados WAL)</span>
+                        </div>
+                        <div class="arch-list-item">
+                            <i class="bi bi-caret-right-fill"></i>
+                            <span>HTML5 + CSS3 + JavaScript</span>
+                        </div>
+                        <div class="arch-list-item">
+                            <i class="bi bi-caret-right-fill"></i>
+                            <span>Chart.js (Gráficos interativos)</span>
+                        </div>
+                        <div class="arch-list-item">
+                            <i class="bi bi-caret-right-fill"></i>
+                            <span>Bootstrap 5 (UI Framework)</span>
+                        </div>
+                        <div class="arch-list-item">
+                            <i class="bi bi-caret-right-fill"></i>
+                            <span>bcrypt (Segurança de senhas)</span>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </section>
+
+
+    <!-- ═══ TECH ═══ -->
+    <section class="section tech-section" id="tech">
+        <div class="container">
+            <div class="section-badge">Tecnologia</div>
+            <h2 class="section-title">Stack Tecnológico</h2>
+
+            <div class="tech-grid">
+                <div class="tech-card">
+                    <i class="bi bi-filetype-py" style="color:#3b82f6"></i>
+                    <span>Python 3</span>
+                </div>
+                <div class="tech-card">
+                    <i class="bi bi-globe" style="color:#8ed926"></i>
+                    <span>Flask</span>
+                </div>
+                <div class="tech-card">
+                    <i class="bi bi-database" style="color:#38bdf8"></i>
+                    <span>SQLite</span>
+                </div>
+                <div class="tech-card">
+                    <i class="bi bi-bar-chart-line" style="color:#ffc940"></i>
+                    <span>Chart.js</span>
+                </div>
+                <div class="tech-card">
+                    <i class="bi bi-bootstrap" style="color:#a855f7"></i>
+                    <span>Bootstrap 5</span>
+                </div>
+                <div class="tech-card">
+                    <i class="bi bi-cpu" style="color:#ff6b6b"></i>
+                    <span>Raspberry Pi</span>
+                </div>
+            </div>
+        </div>
+    </section>
+
+
+    <!-- ═══ CTA ═══ -->
+    <section class="cta-section">
+        <div class="container">
+            <h2>Pronto para começar?</h2>
+            <p>Crie a sua conta e comece a monitorar a sua estufa agora mesmo.</p>
+            <div class="cta-actions">
+                <a href="{{ url_for('auth.register') }}" class="btn-primary-green">
+                    <i class="bi bi-person-plus"></i> Criar Conta
+                </a>
+                <a href="{{ url_for('auth.login') }}" class="btn-outline-green">
+                    <i class="bi bi-box-arrow-in-right"></i> Fazer Login
+                </a>
+            </div>
+        </div>
+    </section>
+
+
+    <!-- ═══ FOOTER ═══ -->
+    <footer class="landing-footer">
+        <nav>
+            <a href="#features">Funcionalidades</a>
+            <a href="#about">Sobre</a>
+            <a href="#tech">Tecnologia</a>
+            <a href="{{ url_for('auth.login') }}">Login</a>
+        </nav>
+        <p class="copy">
+            🌱 <strong>Zalata</strong> — Sistema de Monitoramento &bull;
+            Projeto de Sistemas Digital &bull; Grupo 05 &bull; 2026
+        </p>
+    </footer>
+
+
+    <!-- ═══ SCRIPTS ═══ -->
+    <script>
+        // Navbar scroll effect
+        const nav = document.getElementById('mainNav');
+        window.addEventListener('scroll', () => {
+            nav.classList.toggle('scrolled', window.scrollY > 60);
+        });
+
+        // Mobile nav toggle
+        const toggle = document.getElementById('navToggle');
+        const links = document.getElementById('navLinks');
+        if (toggle) {
+            toggle.addEventListener('click', () => {
+                links.classList.toggle('open');
+                const icon = toggle.querySelector('i');
+                icon.classList.toggle('bi-list');
+                icon.classList.toggle('bi-x-lg');
+            });
+        }
+
+        // Smooth scroll for anchor links
+        document.querySelectorAll('a[href^="#"]').forEach(a => {
+            a.addEventListener('click', e => {
+                const target = document.querySelector(a.getAttribute('href'));
+                if (target) {
+                    e.preventDefault();
+                    links.classList.remove('open');
+                    target.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                }
+            });
+        });
+    </script>
+</body>
+</html>

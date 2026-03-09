@@ -1,0 +1,454 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Dashboard · Zalata</title>
+
+    <!-- Bootstrap 5 -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
+    <!-- Bootstrap Icons -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.css" rel="stylesheet">
+    <!-- Google Fonts -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Electrolize&family=Inter:wght@300;400;500;600;700;800&display=swap" rel="stylesheet">
+    <!-- CSS Custom -->
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
+</head>
+
+<body class="dashboard-page">
+    <!-- ─────────────── SIDEBAR ─────────────── -->
+    <nav class="sidebar" id="sidebar">
+        <div class="sidebar-header">
+            <span class="leaf">🌱</span>
+            <span class="sidebar-brand">ZALATA</span>
+        </div>
+
+        <div class="sidebar-menu">
+            <a href="#" class="sidebar-link active" data-section="overview">
+                <i class="bi bi-grid-1x2"></i>
+                <span>Visão Geral</span>
+            </a>
+            <a href="#" class="sidebar-link" data-section="charts">
+                <i class="bi bi-bar-chart-line"></i>
+                <span>Gráficos</span>
+            </a>
+            <a href="#" class="sidebar-link" data-section="predictions">
+                <i class="bi bi-cpu"></i>
+                <span>Previsões</span>
+            </a>
+            <a href="#" class="sidebar-link" data-section="alerts">
+                <i class="bi bi-bell"></i>
+                <span>Alertas</span>
+            </a>
+        </div>
+
+        <div class="sidebar-footer">
+            <div class="sidebar-user">
+                <i class="bi bi-person-circle fs-5"></i>
+                <span>{{ user_name }}</span>
+            </div>
+            <a href="{{ url_for('auth.logout') }}" class="btn btn-outline-danger btn-sm w-100 mt-2">
+                <i class="bi bi-box-arrow-left"></i> Sair
+            </a>
+        </div>
+    </nav>
+
+    <!-- ─────────────── MAIN CONTENT ─────────────── -->
+    <main class="main-content" id="mainContent">
+        <!-- Top Bar -->
+        <div class="topbar">
+            <button class="btn btn-link text-dark d-lg-none" id="sidebarToggle">
+                <i class="bi bi-list fs-4"></i>
+            </button>
+            <div class="d-flex align-items-center gap-3">
+                <h5 class="mb-0 fw-bold">Dashboard</h5>
+                <span class="badge bg-secondary text-white" id="sensorBadge">
+                    <i class="bi bi-circle-fill small"></i> Carregando...
+                </span>
+            </div>
+            <div class="d-flex align-items-center gap-2">
+                <span class="text-muted small" id="lastUpdate">--</span>
+                <button class="btn btn-sm btn-outline-success" onclick="refreshAll()">
+                    <i class="bi bi-arrow-clockwise"></i>
+                </button>
+            </div>
+        </div>
+
+        <!-- ═══════════════ OVERVIEW SECTION ═══════════════ -->
+        <div class="dashboard-section active" id="section-overview">
+
+            <!-- Cultura Ativa -->
+            <div class="alert border-0 shadow-sm mb-4" style="background: linear-gradient(135deg, rgba(40,167,69,0.12), rgba(40,167,69,0.04)); border-left: 4px solid #28a745 !important;" role="status">
+                <div class="d-flex align-items-center gap-3">
+                    <span style="font-size: 2rem;">🥬</span>
+                    <div>
+                        <h6 class="fw-bold mb-1" style="color: #28a745;">Cultura Ativa: Alface (Lactuca sativa)</h6>
+                        <p class="mb-0 small text-muted">Limites calibrados: T 15-24C &bull; H 60-80% &bull; L 300-700 &bull; Alertas especificos para cultivo de alface</p>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Simulation Warning Banner (hidden by default, shown via JS) -->
+            <div class="alert alert-warning border-0 shadow-sm d-none mb-4" id="simulationBanner" role="alert">
+                <div class="d-flex align-items-center gap-3">
+                    <i class="bi bi-exclamation-triangle-fill fs-4"></i>
+                    <div>
+                        <h6 class="fw-bold mb-1">Sensor DHT11 NAO conectado</h6>
+                        <p class="mb-0 small">Os dados exibidos sao <strong>simulados</strong> para demonstracao. Conecte o sensor DHT11 no GPIO4 e defina <code>SIMULATION_MODE=False</code> para dados reais.</p>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Sensor Status Cards -->
+            <div class="row g-3 mb-4">
+                <!-- Temperature -->
+                <div class="col-sm-6 col-xl-3">
+                    <div class="card stat-card border-0 shadow-sm h-100">
+                        <div class="card-body">
+                            <div class="d-flex align-items-center justify-content-between mb-3">
+                                <div class="stat-icon-wrapper bg-danger bg-opacity-10">
+                                    <i class="bi bi-thermometer-half text-danger fs-4"></i>
+                                </div>
+                                <span class="badge bg-danger bg-opacity-10 text-danger" id="tempTrend">--</span>
+                            </div>
+                            <h3 class="fw-bold mb-1" id="currentTemp">--°C</h3>
+                            <p class="text-muted small mb-0">Temperatura</p>
+                            <div class="progress mt-2" style="height: 4px;">
+                                <div class="progress-bar bg-danger" id="tempProgress" style="width: 0%"></div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Humidity -->
+                <div class="col-sm-6 col-xl-3">
+                    <div class="card stat-card border-0 shadow-sm h-100">
+                        <div class="card-body">
+                            <div class="d-flex align-items-center justify-content-between mb-3">
+                                <div class="stat-icon-wrapper bg-info bg-opacity-10">
+                                    <i class="bi bi-droplet-half text-info fs-4"></i>
+                                </div>
+                                <span class="badge bg-info bg-opacity-10 text-info" id="humTrend">--</span>
+                            </div>
+                            <h3 class="fw-bold mb-1" id="currentHum">--%</h3>
+                            <p class="text-muted small mb-0">Humidade</p>
+                            <div class="progress mt-2" style="height: 4px;">
+                                <div class="progress-bar bg-info" id="humProgress" style="width: 0%"></div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Luminosity -->
+                <div class="col-sm-6 col-xl-3">
+                    <div class="card stat-card border-0 shadow-sm h-100">
+                        <div class="card-body">
+                            <div class="d-flex align-items-center justify-content-between mb-3">
+                                <div class="stat-icon-wrapper bg-warning bg-opacity-10">
+                                    <i class="bi bi-sun text-warning fs-4"></i>
+                                </div>
+                                <span class="badge bg-warning bg-opacity-10 text-warning" id="lumTrend">--</span>
+                            </div>
+                            <h3 class="fw-bold mb-1" id="currentLum">--</h3>
+                            <p class="text-muted small mb-0">Luminosidade</p>
+                            <div class="progress mt-2" style="height: 4px;">
+                                <div class="progress-bar bg-warning" id="lumProgress" style="width: 0%"></div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Sensor Status -->
+                <div class="col-sm-6 col-xl-3">
+                    <div class="card stat-card border-0 shadow-sm h-100">
+                        <div class="card-body">
+                            <div class="d-flex align-items-center justify-content-between mb-3">
+                                <div class="stat-icon-wrapper bg-success bg-opacity-10">
+                                    <i class="bi bi-broadcast text-success fs-4"></i>
+                                </div>
+                                <span class="badge bg-secondary bg-opacity-10 text-secondary" id="sensorStatusBadge">--</span>
+                            </div>
+                            <h6 class="fw-bold mb-1" id="sensorHwLabel">DHT11 - Verificando...</h6>
+                            <p class="text-muted small mb-0" id="sensorDetail">--</p>
+                            <div class="progress mt-2" style="height: 4px;">
+                                <div class="progress-bar bg-success" id="sensorProgress" style="width: 0%"></div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Arduino Status Card -->
+            <div class="row g-3 mb-4">
+                <div class="col-12">
+                    <div class="card border-0 shadow-sm" id="arduinoStatusCard">
+                        <div class="card-body py-3">
+                            <div class="d-flex align-items-center gap-3">
+                                <div class="stat-icon-wrapper bg-warning bg-opacity-10">
+                                    <i class="bi bi-usb-plug text-warning fs-4"></i>
+                                </div>
+                                <div class="flex-grow-1">
+                                    <h6 class="fw-bold mb-0" id="arduinoLabel">Arduino (LDR) — Verificando...</h6>
+                                    <p class="text-muted small mb-0" id="arduinoDetail">A detectar porta serial...</p>
+                                </div>
+                                <span class="badge bg-secondary bg-opacity-10 text-secondary" id="arduinoStatusBadge">--</span>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Daily Averages -->
+            <div class="row g-3 mb-4">
+                <div class="col-12">
+                    <div class="card border-0 shadow-sm">
+                        <div class="card-header bg-transparent border-0 pt-3 pb-0">
+                            <h6 class="fw-bold mb-0">
+                                <i class="bi bi-calculator text-success"></i> Média do Dia
+                            </h6>
+                        </div>
+                        <div class="card-body">
+                            <div class="row g-3 text-center">
+                                <div class="col-4">
+                                    <div class="p-3 bg-danger bg-opacity-10 rounded-3">
+                                        <div class="fs-4 fw-bold text-danger" id="avgTemp">--</div>
+                                        <small class="text-muted">Temperatura (°C)</small>
+                                    </div>
+                                </div>
+                                <div class="col-4">
+                                    <div class="p-3 bg-info bg-opacity-10 rounded-3">
+                                        <div class="fs-4 fw-bold text-info" id="avgHum">--</div>
+                                        <small class="text-muted">Humidade (%)</small>
+                                    </div>
+                                </div>
+                                <div class="col-4">
+                                    <div class="p-3 bg-warning bg-opacity-10 rounded-3">
+                                        <div class="fs-4 fw-bold text-warning" id="avgLum">--</div>
+                                        <small class="text-muted">Luminosidade</small>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Quick Charts -->
+            <div class="row g-3 mb-4">
+                <div class="col-lg-4">
+                    <div class="card border-0 shadow-sm h-100">
+                        <div class="card-header bg-transparent border-0 pt-3 pb-0">
+                            <h6 class="fw-bold mb-0">
+                                <i class="bi bi-thermometer-half text-danger"></i> Temperatura (últimas horas)
+                            </h6>
+                        </div>
+                        <div class="card-body">
+                            <canvas id="overviewTempChart" height="200"></canvas>
+                        </div>
+                    </div>
+                </div>
+                <div class="col-lg-4">
+                    <div class="card border-0 shadow-sm h-100">
+                        <div class="card-header bg-transparent border-0 pt-3 pb-0">
+                            <h6 class="fw-bold mb-0">
+                                <i class="bi bi-droplet-half text-info"></i> Humidade (últimas horas)
+                            </h6>
+                        </div>
+                        <div class="card-body">
+                            <canvas id="overviewHumChart" height="200"></canvas>
+                        </div>
+                    </div>
+                </div>
+                <div class="col-lg-4">
+                    <div class="card border-0 shadow-sm h-100">
+                        <div class="card-header bg-transparent border-0 pt-3 pb-0">
+                            <h6 class="fw-bold mb-0">
+                                <i class="bi bi-sun text-warning"></i> Luminosidade (últimas horas)
+                            </h6>
+                        </div>
+                        <div class="card-body">
+                            <canvas id="overviewLumChart" height="200"></canvas>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Recent Readings Table -->
+            <div class="card border-0 shadow-sm">
+                <div class="card-header bg-transparent border-0 pt-3 pb-0">
+                    <h6 class="fw-bold mb-0">
+                        <i class="bi bi-clock-history text-success"></i> Últimas Leituras
+                    </h6>
+                </div>
+                <div class="card-body p-0">
+                    <div class="table-responsive">
+                        <table class="table table-hover mb-0">
+                            <thead class="table-light">
+                                <tr>
+                                    <th class="ps-3">Hora</th>
+                                    <th>Temperatura</th>
+                                    <th>Humidade</th>
+                                    <th>Luminosidade</th>
+                                </tr>
+                            </thead>
+                            <tbody id="recentReadingsTable">
+                                <tr>
+                                    <td colspan="4" class="text-center text-muted py-4">
+                                        <i class="bi bi-hourglass-split"></i> Carregando dados...
+                                    </td>
+                                </tr>
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- ═══════════════ CHARTS SECTION ═══════════════ -->
+        <div class="dashboard-section" id="section-charts">
+            <!-- Time Range Selector -->
+            <div class="d-flex justify-content-between align-items-center mb-4">
+                <h5 class="fw-bold mb-0"><i class="bi bi-bar-chart-line text-success"></i> Gráficos Históricos</h5>
+                <div class="btn-group" role="group">
+                    <button class="btn btn-outline-success btn-sm active" data-hours="6">6h</button>
+                    <button class="btn btn-outline-success btn-sm" data-hours="12">12h</button>
+                    <button class="btn btn-outline-success btn-sm" data-hours="24">24h</button>
+                    <button class="btn btn-outline-success btn-sm" data-hours="48">48h</button>
+                    <button class="btn btn-outline-success btn-sm" data-hours="168">7d</button>
+                </div>
+            </div>
+
+            <!-- Temperature Chart -->
+            <div class="card border-0 shadow-sm mb-4">
+                <div class="card-header bg-transparent border-0 pt-3 pb-0">
+                    <h6 class="fw-bold mb-0">
+                        <i class="bi bi-thermometer-half text-danger"></i> Temperatura (°C)
+                    </h6>
+                </div>
+                <div class="card-body">
+                    <canvas id="tempChart" height="280"></canvas>
+                </div>
+            </div>
+
+            <!-- Humidity Chart -->
+            <div class="card border-0 shadow-sm mb-4">
+                <div class="card-header bg-transparent border-0 pt-3 pb-0">
+                    <h6 class="fw-bold mb-0">
+                        <i class="bi bi-droplet-half text-info"></i> Humidade (%)
+                    </h6>
+                </div>
+                <div class="card-body">
+                    <canvas id="humChart" height="280"></canvas>
+                </div>
+            </div>
+
+            <!-- Luminosity Chart -->
+            <div class="card border-0 shadow-sm mb-4">
+                <div class="card-header bg-transparent border-0 pt-3 pb-0">
+                    <h6 class="fw-bold mb-0">
+                        <i class="bi bi-sun text-warning"></i> Luminosidade
+                    </h6>
+                </div>
+                <div class="card-body">
+                    <canvas id="lumChart" height="280"></canvas>
+                </div>
+            </div>
+        </div>
+
+        <!-- ═══════════════ PREDICTIONS SECTION ═══════════════ -->
+        <div class="dashboard-section" id="section-predictions">
+            <h5 class="fw-bold mb-4"><i class="bi bi-cpu text-success"></i> Previsões Inteligentes</h5>
+
+            <div class="row g-3 mb-4">
+                <!-- Temp prediction -->
+                <div class="col-md-4">
+                    <div class="card border-0 shadow-sm h-100">
+                        <div class="card-body text-center p-4">
+                            <div class="prediction-icon bg-danger bg-opacity-10 rounded-circle mx-auto mb-3">
+                                <i class="bi bi-thermometer-half text-danger fs-3"></i>
+                            </div>
+                            <h6 class="fw-bold text-muted">Temperatura Prevista</h6>
+                            <div class="display-6 fw-bold text-danger mb-2" id="predTemp">--°C</div>
+                            <div id="predTempTrend" class="badge bg-secondary">--</div>
+                            <div class="mt-2">
+                                <small class="text-muted">Média móvel: <span id="predTempMA">--</span>°C</small>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Humidity prediction -->
+                <div class="col-md-4">
+                    <div class="card border-0 shadow-sm h-100">
+                        <div class="card-body text-center p-4">
+                            <div class="prediction-icon bg-info bg-opacity-10 rounded-circle mx-auto mb-3">
+                                <i class="bi bi-droplet-half text-info fs-3"></i>
+                            </div>
+                            <h6 class="fw-bold text-muted">Humidade Prevista</h6>
+                            <div class="display-6 fw-bold text-info mb-2" id="predHum">--%</div>
+                            <div id="predHumTrend" class="badge bg-secondary">--</div>
+                            <div class="mt-2">
+                                <small class="text-muted">Média móvel: <span id="predHumMA">--</span>%</small>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Luminosity prediction -->
+                <div class="col-md-4">
+                    <div class="card border-0 shadow-sm h-100">
+                        <div class="card-body text-center p-4">
+                            <div class="prediction-icon bg-warning bg-opacity-10 rounded-circle mx-auto mb-3">
+                                <i class="bi bi-sun text-warning fs-3"></i>
+                            </div>
+                            <h6 class="fw-bold text-muted">Luminosidade Prevista</h6>
+                            <div class="display-6 fw-bold text-warning mb-2" id="predLum">--</div>
+                            <div id="predLumTrend" class="badge bg-secondary">--</div>
+                            <div class="mt-2">
+                                <small class="text-muted">Média móvel: <span id="predLumMA">--</span></small>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Prediction Details -->
+            <div class="card border-0 shadow-sm">
+                <div class="card-header bg-transparent border-0 pt-3 pb-0">
+                    <h6 class="fw-bold mb-0"><i class="bi bi-graph-up text-success"></i> Detalhe das Previsões</h6>
+                </div>
+                <div class="card-body" id="predictionDetails">
+                    <div class="text-center text-muted py-4">
+                        <i class="bi bi-hourglass-split"></i> Carregando previsões...
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- ═══════════════ ALERTS SECTION ═══════════════ -->
+        <div class="dashboard-section" id="section-alerts">
+            <h5 class="fw-bold mb-4"><i class="bi bi-bell text-success"></i> Alertas — Cultivo de Alface</h5>
+
+            <div class="card border-0 shadow-sm">
+                <div class="card-body p-0">
+                    <div class="list-group list-group-flush" id="alertsList">
+                        <div class="list-group-item text-center text-muted py-4">
+                            <i class="bi bi-hourglass-split"></i> Carregando alertas...
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </main>
+
+    <!-- ─────────────── SCRIPTS ─────────────── -->
+    <!-- Chart.js -->
+    <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.4/dist/chart.umd.min.js"></script>
+    <!-- Bootstrap JS -->
+    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
+    <!-- Dashboard JS -->
+    <script src="{{ url_for('static', filename='js/dashboard.js') }}"></script>
+</body>
+</html>

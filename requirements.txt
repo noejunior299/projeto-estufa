@@ -1,0 +1,25 @@
+# ====================================
+# requirements.txt
+# Zalata - Dependências Python
+# ====================================
+
+# Framework web
+Flask==3.1.0
+
+# Hash de senhas
+bcrypt==4.2.1
+
+# Sensor DHT (Raspberry Pi - instalar apenas no RPi)
+adafruit-circuitpython-dht==4.0.4
+adafruit-blinka==8.46.1
+
+# Comunicação serial com Arduino (LDR)
+pyserial==3.5
+
+# Dependências indiretas (incluídas pelo Flask)
+# Werkzeug
+# Jinja2
+# MarkupSafe
+# itsdangerous
+# click
+# blinker
