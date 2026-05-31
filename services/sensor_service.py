@@ -216,202 +216,82 @@ def read_sensor_simulated() -> tuple[float, float, float]:
 
 
 def perform_reading() -> dict | None:
-    """
-    Executa uma leitura completa do sensor.
-
-    Tenta ler do sensor real; se não disponível ou em modo de simulação,
-    usa valores simulados. Salva no banco e verifica alertas.
-
-    Returns:
-        Dicionário com os dados da leitura ou None em caso de falha.
-    """
-    global sensor_status
-    global _consecutive_failures
-
+    """Executa leitura completa: DHT11 + Arduino LDR, salva no DB e verifica alertas."""
+    global sensor_status, _consecutive_failures
     try:
         if config.SIMULATION_MODE or not SENSOR_AVAILABLE:
-            # Modo de simulacao - sensor NAO conectado
             temperature, humidity, luminosity = read_sensor_simulated()
-
-            # Mesmo em simulação de DHT11, tentar ler LDR real do Arduino
             arduino_ldr = get_latest_ldr_value()
             if arduino_ldr is not None and not config.SIMULATION_MODE:
                 luminosity = float(arduino_ldr)
-
-            source = "simulacao"
-            is_real = False
-            _consecutive_failures = 0
+            source, is_real, _consecutive_failures = "simulacao", False, 0
         else:
-            # Leitura real do sensor DHT11
             result = read_sensor_real()
             if result is None:
                 _consecutive_failures += 1
-                logger.warning(
-                    f"Falha na leitura DHT11 ({_consecutive_failures}/"
-                    f"{_MAX_CONSECUTIVE_FAILURES} consecutivas)"
-                )
-
+                logger.warning(f"Falha DHT11 ({_consecutive_failures}/{_MAX_CONSECUTIVE_FAILURES})")
                 if _consecutive_failures >= _MAX_CONSECUTIVE_FAILURES:
-                    # Só marca desconectado após N falhas seguidas
                     sensor_status.set_disconnected()
                     AlertModel.create_alert(
-                    f"Sensor DHT11 nao responde ha {_consecutive_failures} "
-                        f"ciclos consecutivos - verifique a conexao no GPIO4",
-                        "error"
-                    )
-                # Se ainda nao atingiu o limite, mantem o status anterior
-                # (ONLINE se funcionava antes, OFFLINE se nunca conectou)
+                        f"DHT11 nao responde ha {_consecutive_failures} ciclos - verifique GPIO4", "error")
                 return None
-
-            # Leitura bem-sucedida - resetar contador de falhas
             _consecutive_failures = 0
             humidity, temperature = result
-
-            # Ler luminosidade do Arduino via Serial USB
             arduino_ldr = get_latest_ldr_value()
             if arduino_ldr is not None:
                 luminosity = float(arduino_ldr)
-                logger.debug(f"LDR do Arduino: {luminosity}")
             else:
-                # Arduino nao disponivel - simular luminosidade
                 hour = datetime.now().hour
-                if 6 <= hour <= 18:
-                    base_lum = 500 + 300 * (1 - abs(hour - 12) / 6)
-                else:
-                    base_lum = 50
-                luminosity = base_lum + random.uniform(-50, 50)
-                luminosity = max(0, min(1023, luminosity))
-                logger.warning("Arduino nao disponivel - luminosidade simulada.")
+                base = (500 + 300 * (1 - abs(hour - 12) / 6)) if 6 <= hour <= 18 else 50
+                luminosity = max(0, min(1023, base + random.uniform(-50, 50)))
+            source, is_real = "sensor real", True
 
-            source = "sensor real"
-            is_real = True
-
-        # Salvar no banco de dados
         reading_id = SensorModel.save_reading(temperature, humidity, luminosity)
         if reading_id is None:
-            sensor_status.set_error("Erro ao salvar leitura no banco de dados")
-            return None
-
-        reading = {
-            "id": reading_id,
-            "temperature": temperature,
-            "humidity": humidity,
-            "luminosity": luminosity,
-            "source": source,
-            "timestamp": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
-        }
-
-        # Atualizar status do sensor conforme a fonte dos dados
-        if is_real:
-            sensor_status.set_online(reading)
-        else:
-            sensor_status.set_simulation(reading)
-
-        # Verificar limites e gerar alertas
+            sensor_status.set_error("Erro ao salvar leitura"); return None
+        reading = {"id": reading_id, "temperature": temperature,
+                   "humidity": humidity, "luminosity": luminosity,
+                   "source": source, "timestamp": datetime.now().strftime("%Y-%m-%d %H:%M:%S")}
+        sensor_status.set_online(reading) if is_real else sensor_status.set_simulation(reading)
         _check_alerts(temperature, humidity, luminosity)
-
-        logger.info(
-            f"Leitura [{source}]: T={temperature:.1f}C, "
-            f"H={humidity:.1f}%, L={luminosity:.0f}"
-        )
+        logger.info(f"Leitura [{source}]: T={temperature:.1f}C, H={humidity:.1f}%, L={luminosity:.0f}")
         return reading
-
     except Exception as e:
         error_msg = f"Erro critico na leitura do sensor: {e}"
-        logger.error(error_msg)
-        sensor_status.set_error(error_msg)
-        AlertModel.create_alert(error_msg, "critical")
-        return None
+        logger.error(error_msg); sensor_status.set_error(error_msg)
+        AlertModel.create_alert(error_msg, "critical"); return None
 
 
 def _check_alerts(temperature: float, humidity: float, luminosity: float):
-    """
-    Verifica se os valores ultrapassam os limites configurados para
-    cultivo de alface e gera alertas com mensagens especificas.
-    """
+    """Verifica limites para cultivo de alface e gera alertas (error/warning)."""
+    c = config
     # --- Temperatura (Alface: ideal 15-24C) ---
-    if temperature >= config.TEMP_MAX:
-        AlertModel.create_alert(
-            f"[TEMP] Temperatura CRITICA para alface: {temperature:.1f}C (max: {config.TEMP_MAX}C). "
-            f"Risco de pendoamento precoce (bolting) e amargor nas folhas!",
-            "error"
-        )
-    elif temperature > config.TEMP_IDEAL_MAX:
-        AlertModel.create_alert(
-            f"[TEMP] Temperatura acima do ideal para alface: {temperature:.1f}C "
-            f"(ideal: {config.TEMP_IDEAL_MIN}-{config.TEMP_IDEAL_MAX}C). "
-            f"Monitore - acima de {config.TEMP_MAX}C causa bolting.",
-            "warning"
-        )
-    elif temperature <= config.TEMP_MIN:
-        AlertModel.create_alert(
-            f"[FRIO] Temperatura CRITICA para alface: {temperature:.1f}C (min: {config.TEMP_MIN}C). "
-            f"Risco de dano por geada e morte celular!",
-            "error"
-        )
-    elif temperature < config.TEMP_IDEAL_MIN:
-        AlertModel.create_alert(
-            f"[FRIO] Temperatura abaixo do ideal para alface: {temperature:.1f}C "
-            f"(ideal: {config.TEMP_IDEAL_MIN}-{config.TEMP_IDEAL_MAX}C). "
-            f"Crescimento pode ser retardado.",
-            "warning"
-        )
-
+    if temperature >= c.TEMP_MAX:
+        AlertModel.create_alert(f"[TEMP] CRITICA: {temperature:.1f}C (max {c.TEMP_MAX}C) - risco de bolting!", "error")
+    elif temperature > c.TEMP_IDEAL_MAX:
+        AlertModel.create_alert(f"[TEMP] Acima do ideal: {temperature:.1f}C (ideal {c.TEMP_IDEAL_MIN}-{c.TEMP_IDEAL_MAX}C)", "warning")
+    elif temperature <= c.TEMP_MIN:
+        AlertModel.create_alert(f"[FRIO] CRITICA: {temperature:.1f}C (min {c.TEMP_MIN}C) - risco de geada!", "error")
+    elif temperature < c.TEMP_IDEAL_MIN:
+        AlertModel.create_alert(f"[FRIO] Abaixo do ideal: {temperature:.1f}C (ideal {c.TEMP_IDEAL_MIN}-{c.TEMP_IDEAL_MAX}C)", "warning")
     # --- Humidade (Alface: ideal 60-80%) ---
-    if humidity >= config.HUMIDITY_MAX:
-        AlertModel.create_alert(
-            f"[HUMID] Humidade CRITICA para alface: {humidity:.1f}% (max: {config.HUMIDITY_MAX}%). "
-            f"Risco elevado de fungos (mildio, botrytis) e podridao!",
-            "error"
-        )
-    elif humidity > config.HUMIDITY_IDEAL_MAX:
-        AlertModel.create_alert(
-            f"[HUMID] Humidade acima do ideal para alface: {humidity:.1f}% "
-            f"(ideal: {config.HUMIDITY_IDEAL_MIN}-{config.HUMIDITY_IDEAL_MAX}%). "
-            f"Aumente a ventilacao para prevenir fungos.",
-            "warning"
-        )
-    elif humidity <= config.HUMIDITY_MIN:
-        AlertModel.create_alert(
-            f"[SECO] Humidade CRITICA para alface: {humidity:.1f}% (min: {config.HUMIDITY_MIN}%). "
-            f"Stress hidrico severo - folhas murchando!",
-            "error"
-        )
-    elif humidity < config.HUMIDITY_IDEAL_MIN:
-        AlertModel.create_alert(
-            f"[SECO] Humidade abaixo do ideal para alface: {humidity:.1f}% "
-            f"(ideal: {config.HUMIDITY_IDEAL_MIN}-{config.HUMIDITY_IDEAL_MAX}%). "
-            f"Aumente a irrigacao.",
-            "warning"
-        )
-
+    if humidity >= c.HUMIDITY_MAX:
+        AlertModel.create_alert(f"[HUMID] CRITICA: {humidity:.1f}% (max {c.HUMIDITY_MAX}%) - risco de fungos!", "error")
+    elif humidity > c.HUMIDITY_IDEAL_MAX:
+        AlertModel.create_alert(f"[HUMID] Acima do ideal: {humidity:.1f}% (ideal {c.HUMIDITY_IDEAL_MIN}-{c.HUMIDITY_IDEAL_MAX}%)", "warning")
+    elif humidity <= c.HUMIDITY_MIN:
+        AlertModel.create_alert(f"[SECO] CRITICA: {humidity:.1f}% (min {c.HUMIDITY_MIN}%) - stress hidrico!", "error")
+    elif humidity < c.HUMIDITY_IDEAL_MIN:
+        AlertModel.create_alert(f"[SECO] Abaixo do ideal: {humidity:.1f}% (ideal {c.HUMIDITY_IDEAL_MIN}-{c.HUMIDITY_IDEAL_MAX}%)", "warning")
     # --- Luminosidade (Alface: ideal 300-700 LDR) ---
-    if luminosity >= config.LUMINOSITY_MAX:
-        AlertModel.create_alert(
-            f"[LUZ] Luminosidade CRITICA para alface: {luminosity:.0f} (max: {config.LUMINOSITY_MAX}). "
-            f"Risco de queimadura foliar e stress luminoso!",
-            "error"
-        )
-    elif luminosity > config.LUMINOSITY_IDEAL_MAX:
-        AlertModel.create_alert(
-            f"[LUZ] Luminosidade acima do ideal para alface: {luminosity:.0f} "
-            f"(ideal: {config.LUMINOSITY_IDEAL_MIN}-{config.LUMINOSITY_IDEAL_MAX}). "
-            f"Considere sombreamento parcial.",
-            "warning"
-        )
-    elif luminosity <= config.LUMINOSITY_MIN:
-        AlertModel.create_alert(
-            f"[ESCURO] Luminosidade CRITICA para alface: {luminosity:.0f} (min: {config.LUMINOSITY_MIN}). "
-            f"Estiolamento em curso - folhas fracas e alongadas!",
-            "error"
-        )
-    elif luminosity < config.LUMINOSITY_IDEAL_MIN:
-        AlertModel.create_alert(
-            f"[ESCURO] Luminosidade abaixo do ideal para alface: {luminosity:.0f} "
-            f"(ideal: {config.LUMINOSITY_IDEAL_MIN}-{config.LUMINOSITY_IDEAL_MAX}). "
-            f"Aumente a exposicao solar.",
-            "warning"
-        )
+    if luminosity >= c.LUMINOSITY_MAX:
+        AlertModel.create_alert(f"[LUZ] CRITICA: {luminosity:.0f} (max {c.LUMINOSITY_MAX}) - queimadura foliar!", "error")
+    elif luminosity > c.LUMINOSITY_IDEAL_MAX:
+        AlertModel.create_alert(f"[LUZ] Acima do ideal: {luminosity:.0f} (ideal {c.LUMINOSITY_IDEAL_MIN}-{c.LUMINOSITY_IDEAL_MAX})", "warning")
+    elif luminosity <= c.LUMINOSITY_MIN:
+        AlertModel.create_alert(f"[ESCURO] CRITICA: {luminosity:.0f} (min {c.LUMINOSITY_MIN}) - estiolamento!", "error")
+    elif luminosity < c.LUMINOSITY_IDEAL_MIN:
+        AlertModel.create_alert(f"[ESCURO] Abaixo do ideal: {luminosity:.0f} (ideal {c.LUMINOSITY_IDEAL_MIN}-{c.LUMINOSITY_IDEAL_MAX})", "warning")
 
 
 def _sensor_loop():
